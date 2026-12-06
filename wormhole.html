@@ -56,7 +56,7 @@
     <p>Fly through the rings. <b>Turn your head</b> to steer left and right, <b>look up or down</b> to climb and dive. Tilt your head and the universe tilts with you.</p>
     <p>Miss a ring and you lose a shield. Thread them in a row to build your streak.</p>
     <button class="go" id="btnGo">Start — or nod</button>
-    <p class="small" style="margin-top:14px">Look straight at the screen when you start. No AirPods? Click <b>Use hand</b>: hold your palm up to the webcam, twist it like a doorknob to steer, tip your fingers back to climb. Mouse and arrow keys work too.</p>
+    <p class="small" style="margin-top:14px">Look straight at the screen when you start. No AirPods? Click <b>Use hand</b> and fly it like a paper plane: tilt left or right to steer, tip forward to dive, back to climb. Mouse and arrow keys work too.</p>
     <p class="small" id="best"></p>
   </div>
 </div>
@@ -230,7 +230,8 @@
     // Head angle sets lateral velocity: a small dead zone, full speed at ~24 degrees.
     const dz = 2.5, full = 24;
     const shape = (a) => { const s = Math.sign(a), m = Math.max(0, Math.abs(a) - dz) / (full - dz); return s * Math.min(1, m); };
-    let sx = shape(pose.yaw), sy = shape(pose.pitch);
+    const byHand = head.status.source === 'hand';
+    let sx = shape(byHand ? pose.roll : pose.yaw), sy = shape(pose.pitch);
     if (keys.ArrowLeft) sx = -1; if (keys.ArrowRight) sx = 1;
     if (keys.ArrowUp) sy = 1; if (keys.ArrowDown) sy = -1;
     return { sx, sy };

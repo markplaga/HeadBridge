@@ -222,11 +222,12 @@
     }
 
     // ---------- hand tracking (webcam, no helper app needed) ----------
-    // Hold one hand up, palm toward the camera, fingers pointing up:
-    //   twist it like a doorknob (palm turns left/right) -> turn (yaw)
-    //   lean the fingers left/right                      -> tilt (roll)
-    //   tip the fingers back/forward                     -> look up/down (pitch)
-    //   a quick down-up flick of the fingers counts as a nod.
+    // Hold one hand up comfortably (palm down like a tray, or palm to the camera). Its starting
+    // position is "neutral"; recenter() resets that. Movement is measured around the camera's axes:
+    //   tilt it left/right (right side down = right) -> roll
+    //   tip it forward/back (forward = fingertips down or toward the screen) -> pitch (forward = negative)
+    //   twist it so the palm turns left/right          -> yaw
+    //   a quick forward-and-back flick counts as a nod.
     async useHand(on, options) {
       if (!on) {
         if (this._hand) {
@@ -242,7 +243,7 @@
       }
       if (this._hand) return;
       this.simulate(false);
-      const o = Object.assign({ gain: 0.6, preview: true, mirror: true, flip: true }, this.opts.hand || {}, options || {});
+      const o = Object.assign({ gain: 0.8, preview: true, mirror: true, flip: false }, this.opts.hand || {}, options || {});
       const h = this._hand = { o, stopped: false, seen: false, lastSeen: 0 };
       this._setStatus({ source: 'hand', hand: 'loading', handVisible: false });
 
@@ -289,8 +290,10 @@
             h.lastSeen = now;
             if (!this.status.handVisible) this._setStatus({ handVisible: true });
             if (!h.seen) { h.seen = true; this.needsCenter = true; }
-            const a = handAngles(wl, h.o.mirror);
-            const g = h.o.flip ? -h.o.gain : h.o.gain;   // flip: every hand direction reversed
+            const F = handFrame(wl, h.o.mirror);
+            if (!h.F0 || this.needsCenter) h.F0 = F;      // "neutral" = how the hand is held right now
+            const a = handAngles(F, h.F0);
+            const g = h.o.flip ? -h.o.gain : h.o.gain;
             this._ingest(a.yaw * g, a.pitch * g, a.roll * g, { hand: a, landmarks: lm }, 'hand');
           } else if (now - h.lastSeen > 250) {
             if (this.status.handVisible) this._setStatus({ handVisible: false });
@@ -354,30 +357,43 @@
   const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
   const HAND_BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 
-  // Palm orientation from MediaPipe world landmarks (meters; x right, y down, z away from camera).
-  // Returns degrees in the library's convention: yaw + = right, pitch + = up, roll + = tilt right.
-  function handAngles(w, mirror) {
-    const P = (i) => ({ x: mirror ? -w[i].x : w[i].x, y: w[i].y, z: w[i].z });
-    const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
-    const norm = (v) => { const l = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; };
-    const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
-    const wrist = P(0), indexK = P(5), middleK = P(9), pinkyK = P(17);
-    const up = norm(sub(middleK, wrist));              // wrist -> fingers
-    const across = norm(sub(indexK, pinkyK));          // pinky -> index
-    let n = norm(cross(across, up));                   // palm normal
-    if (n.z > 0) n = { x: -n.x, y: -n.y, z: -n.z };    // make it face the camera, whichever hand / side
+  // Hand orientation from MediaPipe world landmarks (meters; x right, y down, z away from camera),
+  // as a 3x3 frame (columns: across the knuckles, wrist->fingers, palm normal), in mirror space.
+  function handFrame(w, mirror) {
+    const P = (i) => [mirror ? -w[i].x : w[i].x, w[i].y, w[i].z];
+    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const e1 = norm(sub(P(5), P(17)));            // pinky knuckle -> index knuckle
+    let e2 = norm(sub(P(9), P(0)));               // wrist -> middle knuckle
+    const e3 = norm(cross(e1, e2));               // palm normal
+    e2 = cross(e3, e1);
+    return [[e1[0], e2[0], e3[0]], [e1[1], e2[1], e3[1]], [e1[2], e2[2], e3[2]]];
+  }
+
+  // How the hand has rotated since the reference frame, measured around the camera's own axes,
+  // so it works the same whether the palm faces the camera or the floor:
+  //   roll  + = tilted right (right side down / fingers lean right)
+  //   pitch + = tipped back (fingertips up or away);  pitch - = tipped forward
+  //   yaw   + = twisted so the palm turns to the right
+  function handAngles(F, F0) {
+    const R = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
+      R[i][j] = F[i][0] * F0[j][0] + F[i][1] * F0[j][1] + F[i][2] * F0[j][2];
+    const tr = R[0][0] + R[1][1] + R[2][2];
+    const ang = Math.acos(Math.max(-1, Math.min(1, (tr - 1) / 2)));
+    let v = [R[2][1] - R[1][2], R[0][2] - R[2][0], R[1][0] - R[0][1]];
+    const s = Math.sin(ang);
+    if (s > 1e-6) v = v.map(c => c / (2 * s) * ang); else v = v.map(c => c / 2);
     const D = 180 / Math.PI;
-    return {
-      roll: Math.atan2(up.x, -up.y) * D,               // fingers lean right = tilt right
-      yaw: Math.atan2(n.x, -n.z) * D,                  // palm swings to face right = turn right
-      pitch: Math.atan2(-n.y, -n.z) * D,               // palm tips to face up = look up
-    };
+    return { roll: v[2] * D, pitch: -v[0] * D, yaw: -v[1] * D };
   }
 
   const HeadTrack = {
     connect(options) { return new HeadTracker(options); },
     HeadTracker,
     handAngles,
+    handFrame,
     version: '0.1.0',
   };
 

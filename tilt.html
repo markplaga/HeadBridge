@@ -60,7 +60,7 @@
     <h2>Tilt Maze</h2>
     <p><b>Tilt your head</b> left and right, and <b>look up and down</b>, to tip the board. Roll the steel ball to the glowing goal. Mind the holes.</p>
     <button class="go" id="btnGo">Start — or nod</button>
-    <p class="small" style="margin-top:12px">Sit comfortably and look straight at the screen first. No AirPods? Click <b>Use hand</b> and steer with your palm in front of the webcam (twist like a doorknob to roll left/right, tip your fingers back and forward to roll up/down), or use the mouse or arrow keys.<br>Every level can be downloaded as an SVG to cut on a laser.</p>
+    <p class="small" style="margin-top:12px">Sit comfortably and look straight at the screen first. No AirPods? Click <b>Use hand</b> and hold your hand flat like the board: tilt it left or right, tip it forward to send the ball up, back to bring it down. Or use the mouse or arrow keys.<br>Every level can be downloaded as an SVG to cut on a laser.</p>
   </div>
 </div>
 <div class="screen hidden" id="done">
@@ -111,8 +111,9 @@
   // Tilt in degrees: x + = right side down, y + = bottom edge down.
   function tilt() {
     const src = head.status.source;
-    let tx = src === 'mouse' ? pose.yaw * 0.6 : src === 'hand' ? pose.yaw : pose.roll;
-    let ty = -pose.pitch;
+    let tx = src === 'mouse' ? pose.yaw * 0.6 : pose.roll;
+    // Hand = the board: tip it forward and the ball rolls to the top. Head: look where you want it to go.
+    let ty = src === 'hand' ? pose.pitch : -pose.pitch;
     if (keys.ArrowLeft) tx = -14; if (keys.ArrowRight) tx = 14;
     if (keys.ArrowUp) ty = -14; if (keys.ArrowDown) ty = 14;
     const lim = 22;

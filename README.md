@@ -110,19 +110,21 @@ Send `{"type":"hello"}` to get a fresh status message.
 
 ## Hand tracking (no AirPods needed)
 
-Every page also works with a hand in front of the webcam instead of AirPods, using Google's MediaPipe hand tracker (it runs entirely in the browser; video never leaves your computer). Click **Use hand**, allow the camera, and hold one hand up with your palm toward the camera:
+Every page also works with a hand in front of the webcam instead of AirPods, using Google's MediaPipe hand tracker (it runs entirely in the browser; video never leaves your computer). Click **Use hand**, allow the camera, and hold one hand up comfortably, palm down like a tray or palm toward the camera. Wherever it starts is "neutral" (Recenter resets it). Rotation is measured around the camera's axes, so it works the same in either position and with either hand:
 
-| Hand movement | Acts like |
+| Hand movement | `pose` value |
 |---|---|
-| Twist it like a doorknob (palm turns left/right) | Turning your head (yaw) |
-| Tip your fingers back / forward | Looking up / down (pitch) |
-| Lean your fingers left / right | Tilting your head (roll) |
-| A quick down-up flick of the fingers | A nod |
+| Tilt left / right (right side down = right) | `roll` (+ = right) |
+| Tip back / forward (forward = fingertips down or toward the screen) | `pitch` (+ = back, − = forward) |
+| Twist so the palm turns left / right | `yaw` (+ = right) |
+| A quick forward-and-back flick | `nod` event |
+
+In Tilt Maze your hand *is* the board (tip forward, the ball rolls to the top). In Wormhole you fly it like a paper plane (tilt to steer, tip forward to dive).
 
 ```js
 head.useHand(true);                  // switch to the webcam hand
-head.useHand(true, { gain: 0.8 });   // more sensitive (default 0.6)
-head.useHand(true, { flip: false }); // un-mirror all hand directions (default flip: true)
+head.useHand(true, { gain: 1.2 });   // more sensitive (default 0.8)
+head.useHand(true, { flip: true });  // reverse every hand direction
 head.useHand(false);                 // back to AirPods
 head.on('status', s => console.log(s.hand, s.handVisible));
 ```
