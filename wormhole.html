@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wormhole — a HeadBridge game</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #05030c; overflow: hidden; }
+  body { color: #f4efe6; font: 15px/1.4 ui-sans-serif, -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  .hud { position: fixed; top: 14px; left: 18px; right: 18px; display: flex; gap: 18px; align-items: center; pointer-events: none; }
+  .hud .big { font: 700 28px/1 Georgia, "Times New Roman", serif; letter-spacing: .02em; }
+  .hud .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .14em; opacity: .6; }
+  .hud .grp { display: flex; flex-direction: column; gap: 3px; }
+  .lives span { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 5px; background: #ffb347; box-shadow: 0 0 8px #ffb347; }
+  .lives span.gone { background: transparent; box-shadow: none; border: 1px solid #ffb34755; }
+  .hud .right { margin-left: auto; display: flex; gap: 8px; pointer-events: auto; }
+  .pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid #ffffff33; background: #ffffff10; color: #f4efe6; }
+  .pill.ok { border-color: #7ee08a88; }
+  button.pill { cursor: pointer; font: inherit; font-size: 12px; }
+  button.pill:hover { background: #ffffff22; }
+  #caption { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); font: italic 20px Georgia, serif; color: #ffe2b0; text-shadow: 0 0 12px #000; opacity: 0; transition: opacity .3s; pointer-events: none; white-space: nowrap; }
+  #caption.show { opacity: 1; }
+  .screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle, #05030c55 0, #05030cdd 70%); }
+  .panel { text-align: center; max-width: 520px; padding: 28px; }
+  .panel h1 { font: 700 54px/1 Georgia, "Times New Roman", serif; margin: 0 0 8px; letter-spacing: .02em;
+    background: linear-gradient(90deg, #7fd4ff, #c79bff, #ffb347); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .panel p { opacity: .85; margin: 8px 0; }
+  .panel .go { margin-top: 18px; font: 600 18px Georgia, serif; padding: 12px 26px; border-radius: 999px; border: 0; cursor: pointer;
+    background: linear-gradient(90deg, #7fd4ff, #c79bff); color: #120a22; }
+  .panel .small { font-size: 13px; opacity: .6; }
+  .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="hud">
+  <div class="grp"><span class="lbl">Score</span><span class="big" id="score">0</span></div>
+  <div class="grp"><span class="lbl">Streak</span><span class="big" id="combo">×1</span></div>
+  <div class="grp"><span class="lbl">Shields</span><span class="lives" id="lives"></span></div>
+  <div class="right">
+    <span class="pill" id="pHead">Head: looking for HeadBridge…</span>
+    <button class="pill" id="btnMouse">Use mouse</button>
+    <button class="pill" id="btnVoice">Voice: on</button>
+    <button class="pill" id="btnCenter" title="R">Recenter</button>
+  </div>
+</div>
+<div id="caption"></div>
+
+<div class="screen" id="start">
+  <div class="panel">
+    <h1>Wormhole</h1>
+    <p>Fly through the rings. <b>Turn your head</b> to steer left and right, <b>look up or down</b> to climb and dive. Tilt your head and the universe tilts with you.</p>
+    <p>Miss a ring and you lose a shield. Thread them in a row to build your streak.</p>
+    <button class="go" id="btnGo">Start — or nod</button>
+    <p class="small" style="margin-top:14px">Look straight at the screen when you start. No AirPods? Use the mouse or arrow keys.</p>
+    <p class="small" id="best"></p>
+  </div>
+</div>
+
+<div class="screen hidden" id="over">
+  <div class="panel">
+    <h1 id="overTitle">Spaghettified</h1>
+    <p id="overText"></p>
+    <button class="go" id="btnAgain">Fly again — or nod</button>
+  </div>
+</div>
+
+<script src="headtrack.js"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const cv = $('c'), ctx = cv.getContext('2d');
+  let W = 0, H = 0, DPR = 1, F = 0;
+  function resize() {
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    W = innerWidth; H = innerHeight;
+    cv.width = W * DPR; cv.height = H * DPR;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    F = Math.min(W, H) * 0.95;           // focal length in pixels
+  }
+  addEventListener('resize', resize); resize();
+
+  // ---------- head input ----------
+  const head = HeadTrack.connect({ smoothing: 0.45 });
+  let pose = { yaw: 0, pitch: 0, roll: 0 };
+  head.on('pose', (p) => { pose = p; });
+  head.on('status', (s) => {
+    const el = $('pHead');
+    if (s.source === 'mouse') { el.textContent = 'Head: mouse'; el.className = 'pill ok'; }
+    else if (s.bridge === 'open' && s.headphones) { el.textContent = 'Head: AirPods'; el.className = 'pill ok'; }
+    else if (s.bridge === 'open') { el.textContent = 'Head: put AirPods in'; el.className = 'pill'; }
+    else { el.textContent = 'Head: helper app not found'; el.className = 'pill'; }
+    $('btnMouse').textContent = s.source === 'mouse' ? 'Use AirPods' : 'Use mouse';
+  });
+  head.on('nod', () => {
+    if (state === 'start' || state === 'over') begin();
+  });
+  $('btnMouse').onclick = () => head.simulate(head.status.source !== 'mouse', cv);
+  $('btnCenter').onclick = () => head.recenter();
+
+  // Arrow keys as a third way to steer.
+  const keys = {};
+  addEventListener('keydown', (e) => {
+    keys[e.key] = true;
+    if (e.key === 'r' || e.key === 'R') head.recenter();
+    if ((e.key === ' ' || e.key === 'Enter') && state !== 'play') { e.preventDefault(); begin(); }
+  });
+  addEventListener('keyup', (e) => { keys[e.key] = false; });
+
+  // ---------- sound & voice ----------
+  let actx = null, voiceOn = true;
+  try { voiceOn = localStorage.getItem('wormhole.voice') !== 'off'; } catch (e) {}
+  $('btnVoice').textContent = 'Voice: ' + (voiceOn ? 'on' : 'off');
+  $('btnVoice').onclick = () => {
+    voiceOn = !voiceOn;
+    $('btnVoice').textContent = 'Voice: ' + (voiceOn ? 'on' : 'off');
+    try { localStorage.setItem('wormhole.voice', voiceOn ? 'on' : 'off'); } catch (e) {}
+    if (!voiceOn && 'speechSynthesis' in window) speechSynthesis.cancel();
+  };
+  function blip(freq, dur, type, vol) {
+    if (!actx) return;
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type || 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol || 0.12, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur);
+    o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + dur);
+  }
+  let lastSay = 0, capTimer;
+  function say(text, important) {
+    const now = performance.now();
+    if (!important && now - lastSay < 3500) return;
+    lastSay = now;
+    const cap = $('caption'); cap.textContent = text; cap.classList.add('show');
+    clearTimeout(capTimer); capTimer = setTimeout(() => cap.classList.remove('show'), 2200);
+    if (!voiceOn || !('speechSynthesis' in window)) return;
+    if (important) speechSynthesis.cancel(); else if (speechSynthesis.speaking) return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 1.05; u.pitch = 1.05;
+    speechSynthesis.speak(u);
+  }
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const LINES = {
+    start: ["Strap in. Space is weird in here.", "Wormhole open. Try not to touch the sides.", "Eyes forward. Let's go."],
+    streak5: ["Five in a row!", "Smooth.", "You're a natural."],
+    streak10: ["Ten! Are you even blinking?", "Threading the needle."],
+    streak20: ["Twenty. The wormhole is impressed.", "Okay, show off."],
+    hit: ["Ouch.", "Scraped the paint.", "That one had your name on it.", "Shields down one."],
+    lastLife: ["Last shield. No pressure.", "One shield left. Breathe."],
+    faster: ["Speeding up.", "It's getting twisty.", "Hold on to your head."],
+    over: ["Spaghettified.", "And... you're a noodle.", "Well, that was a ride."],
+  };
+
+  // ---------- the wormhole ----------
+  // World units: player sits at the camera; rings live along +z.
+  const TUNNEL_R = 5.2, SPACING = 16, VIEW = 260;
+  let state = 'start', t = 0, camZ = 0, speed = 20;
+  let px = 0, py = 0, vx = 0, vy = 0;
+  let score = 0, streak = 0, lives = 3, passed = 0, level = 1;
+  let rings = [], shake = 0, flash = 0, flashColor = '255,255,255', viewRoll = 0;
+  let best = 0;
+  try { best = +localStorage.getItem('wormhole.best') || 0; } catch (e) {}
+  if (best) $('best').textContent = 'Best: ' + best;
+
+  // Smooth winding path for the wormhole's center line.
+  function wiggle() { return Math.min(3.6, 1.2 + level * 0.35); }
+  function pathX(z) { return wiggle() * (Math.sin(z * 0.011) + 0.55 * Math.sin(z * 0.027 + 1.7)); }
+  function pathY(z) { return wiggle() * 0.75 * (Math.sin(z * 0.009 + 0.6) + 0.5 * Math.sin(z * 0.023 + 3.1)); }
+
+  function ringRadius() { return Math.max(1.05, 2.3 - level * 0.12); }
+  function makeRing(z) {
+    const off = Math.min(1.6, 0.3 + level * 0.12);
+    return {
+      z, x: pathX(z) + (Math.random() - 0.5) * off, y: pathY(z) + (Math.random() - 0.5) * off,
+      r: ringRadius(), hue: 190 + Math.random() * 80, done: false, spin: Math.random() * 6.28,
+    };
+  }
+
+  // Dust streaking past along the walls.
+  const dust = Array.from({ length: 220 }, () => ({ a: Math.random() * 6.283, z: Math.random() * VIEW, r: TUNNEL_R * (0.9 + Math.random() * 0.6) }));
+
+  function reset() {
+    t = 0; camZ = 0; speed = 20; px = pathX(0); py = pathY(0); vx = vy = 0;
+    score = 0; streak = 0; lives = 3; passed = 0; level = 1;
+    rings = []; for (let z = SPACING * 3; z < VIEW; z += SPACING) rings.push(makeRing(z));
+    updateHud();
+  }
+
+  function begin() {
+    if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+    if (actx && actx.state === 'suspended') actx.resume();
+    reset();
+    head.recenter();
+    $('start').classList.add('hidden'); $('over').classList.add('hidden');
+    state = 'play';
+    say(pick(LINES.start), true);
+  }
+  $('btnGo').onclick = begin; $('btnAgain').onclick = begin;
+
+  function updateHud() {
+    $('score').textContent = score;
+    $('combo').textContent = '×' + (1 + Math.floor(streak / 5));
+    $('lives').innerHTML = [0, 1, 2].map(i => `<span class="${i < lives ? '' : 'gone'}"></span>`).join('');
+  }
+
+  function gameOver() {
+    state = 'over';
+    const newBest = score > best;
+    if (newBest) { best = score; try { localStorage.setItem('wormhole.best', best); } catch (e) {} }
+    $('overTitle').textContent = pick(['Spaghettified', 'Noodled', 'Wormhole: 1, You: 0']);
+    $('overText').textContent = `${score} points, ${passed} rings. ` + (newBest ? 'New best!' : `Best: ${best}.`);
+    $('best').textContent = 'Best: ' + best;
+    $('over').classList.remove('hidden');
+    blip(180, 0.6, 'sawtooth', 0.15); setTimeout(() => blip(110, 0.8, 'sawtooth', 0.15), 180);
+    say(pick(LINES.over) + (newBest ? ' New high score!' : ''), true);
+  }
+
+  // ---------- update ----------
+  function steerInput() {
+    // Head angle sets lateral velocity: a small dead zone, full speed at ~24 degrees.
+    const dz = 2.5, full = 24;
+    const shape = (a) => { const s = Math.sign(a), m = Math.max(0, Math.abs(a) - dz) / (full - dz); return s * Math.min(1, m); };
+    let sx = shape(pose.yaw), sy = shape(pose.pitch);
+    if (keys.ArrowLeft) sx = -1; if (keys.ArrowRight) sx = 1;
+    if (keys.ArrowUp) sy = 1; if (keys.ArrowDown) sy = -1;
+    return { sx, sy };
+  }
+
+  function update(dt) {
+    t += dt;
+    if (state === 'play') {
+      speed = 20 + passed * 0.35;
+      const newLevel = 1 + Math.floor(passed / 12);
+      if (newLevel > level) { level = newLevel; say(pick(LINES.faster)); blip(660, 0.15, 'triangle'); blip(990, 0.25, 'triangle'); }
+    }
+    const { sx, sy } = steerInput();
+    const maxV = 7.5 + level * 0.4;
+    vx += (sx * maxV - vx) * Math.min(1, dt * 7);
+    vy += (sy * maxV - vy) * Math.min(1, dt * 7);
+    px += vx * dt; py += vy * dt;
+
+    // Soft walls: the tunnel pushes you back toward its center line.
+    const cx = pathX(camZ), cy = pathY(camZ);
+    const dx = px - cx, dy = py - cy, d = Math.hypot(dx, dy), lim = TUNNEL_R * 0.92;
+    if (d > lim) { px = cx + dx / d * lim; py = cy + dy / d * lim; }
+
+    const prevZ = camZ;
+    camZ += speed * dt;
+
+    // Rings crossing the camera plane.
+    for (const ring of rings) {
+      if (ring.done || ring.z > camZ || ring.z <= prevZ) continue;
+      ring.done = true;
+      if (state !== 'play') continue;
+      const miss = Math.hypot(px - ring.x, py - ring.y);
+      if (miss < ring.r * 0.92) {
+        streak++; passed++;
+        const mult = 1 + Math.floor(streak / 5);
+        const bullseye = miss < ring.r * 0.3;
+        score += (bullseye ? 20 : 10) * mult;
+        flash = 0.35; flashColor = bullseye ? '255,214,120' : '140,220,255';
+        blip(520 + Math.min(streak, 20) * 30, 0.18, 'sine', 0.1);
+        if (bullseye) blip(1320, 0.12, 'sine', 0.06);
+        if (streak === 5) say(pick(LINES.streak5));
+        else if (streak === 10) say(pick(LINES.streak10));
+        else if (streak === 20) say(pick(LINES.streak20));
+      } else {
+        streak = 0; lives--;
+        shake = 0.5; flash = 0.6; flashColor = '255,80,80';
+        blip(140, 0.35, 'square', 0.14);
+        if (lives <= 0) { updateHud(); gameOver(); }
+        else say(lives === 1 ? pick(LINES.lastLife) : pick(LINES.hit), lives === 1);
+      }
+      updateHud();
+    }
+    // Recycle rings that are behind us.
+    rings = rings.filter(r => r.z > camZ - 2);
+    let far = rings.length ? rings[rings.length - 1].z : camZ;
+    while (far < camZ + VIEW) { far += SPACING; rings.push(makeRing(far)); }
+
+    for (const p of dust) { p.z -= speed * dt; if (p.z < 0.5) { p.z += VIEW; p.a = Math.random() * 6.283; } }
+    shake = Math.max(0, shake - dt); flash = Math.max(0, flash - dt * 1.6);
+    viewRoll += ((pose.roll || 0) * 0.6 * Math.PI / 180 - viewRoll) * Math.min(1, dt * 6);
+  }
+
+  // ---------- draw ----------
+  function proj(x, y, z) {
+    const s = F / z;
+    return [(x - px) * s, -(y - py) * s, s];
+  }
+
+  function draw() {
+    ctx.save();
+    ctx.fillStyle = '#05030c'; ctx.fillRect(0, 0, W, H);
+    const sh = shake * 14;
+    ctx.translate(W / 2 + (Math.random() - 0.5) * sh, H / 2 + (Math.random() - 0.5) * sh);
+    ctx.rotate(-viewRoll);
+
+    // Glow at the far end of the tunnel.
+    const [gx, gy] = proj(pathX(camZ + VIEW), pathY(camZ + VIEW), VIEW);
+    const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, Math.max(W, H) * 0.5);
+    g.addColorStop(0, 'rgba(199,155,255,0.35)'); g.addColorStop(0.3, 'rgba(80,60,160,0.12)'); g.addColorStop(1, 'rgba(5,3,12,0)');
+    ctx.fillStyle = g; ctx.fillRect(-W, -H, W * 2, H * 2);
+
+    // Tunnel walls: hoops every few units, swirling.
+    const step = 5, start = Math.ceil(camZ / step) * step;
+    for (let wz = start + VIEW - step; wz > camZ + 1; wz -= step) {
+      const z = wz - camZ;
+      const [x, y, s] = proj(pathX(wz), pathY(wz), z);
+      const r = TUNNEL_R * s * 1.25;
+      if (r < 2) continue;
+      const fade = Math.max(0, 1 - z / VIEW);
+      ctx.strokeStyle = `hsla(${255 + Math.sin(wz * 0.02) * 30}, 70%, 60%, ${0.08 + fade * 0.18})`;
+      ctx.lineWidth = Math.max(0.5, s * 0.06);
+      const twist = wz * 0.03 + t * 0.4;
+      ctx.setLineDash([r * 0.5, r * 0.25]); ctx.lineDashOffset = -twist * r;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Dust streaks.
+    for (const p of dust) {
+      const wz = camZ + p.z;
+      const cx = pathX(wz) + Math.cos(p.a + wz * 0.01) * p.r, cy = pathY(wz) + Math.sin(p.a + wz * 0.01) * p.r;
+      const [x1, y1] = proj(cx, cy, p.z);
+      const [x2, y2] = proj(cx, cy, p.z + speed * 0.05);
+      const a = Math.max(0, 1 - p.z / VIEW) * 0.8;
+      ctx.strokeStyle = `rgba(200,220,255,${a})`; ctx.lineWidth = Math.max(0.5, F / p.z * 0.02);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+
+    // Rings, far to near.
+    const next = rings.find(r => !r.done && r.z > camZ);
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const ring = rings[i];
+      const z = ring.z - camZ; if (z < 0.6 || ring.done) continue;
+      const [x, y, s] = proj(ring.x, ring.y, z);
+      const r = ring.r * s;
+      const fade = Math.min(1, Math.max(0, 1.15 - z / VIEW));
+      const isNext = ring === next;
+      const hue = isNext ? 40 : ring.hue;
+      ctx.lineWidth = Math.max(1, ring.r * 0.16 * s);
+      ctx.shadowBlur = isNext ? 25 : 12; ctx.shadowColor = `hsla(${hue},100%,65%,${fade})`;
+      ctx.strokeStyle = `hsla(${hue}, 95%, ${isNext ? 62 : 66}%, ${fade})`;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+      // Little studs that spin around each ring.
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = `hsla(${hue}, 100%, 85%, ${fade})`;
+      for (let k = 0; k < 6; k++) {
+        const a = ring.spin + t * (isNext ? 1.6 : 0.8) + k * Math.PI / 3;
+        ctx.beginPath(); ctx.arc(x + Math.cos(a) * r, y + Math.sin(a) * r, Math.max(1, ring.r * 0.09 * s), 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.shadowBlur = 0;
+
+    // Arrow toward the next ring when it's far off center.
+    if (next && state === 'play') {
+      const [nx, ny] = proj(next.x, next.y, next.z - camZ);
+      const d = Math.hypot(nx, ny), lim = Math.min(W, H) * 0.38;
+      if (d > lim) {
+        const a = Math.atan2(ny, nx);
+        ctx.save(); ctx.rotate(a); ctx.translate(lim, 0);
+        ctx.fillStyle = 'rgba(255,179,71,0.9)';
+        ctx.beginPath(); ctx.moveTo(18, 0); ctx.lineTo(-6, -11); ctx.lineTo(-6, 11); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+
+    // Ship reticle stays at screen center (not rotated with the view).
+    ctx.save(); ctx.translate(W / 2, H / 2);
+    const lean = Math.max(-1, Math.min(1, vx / 8));
+    ctx.rotate(lean * 0.35);
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-30, 0); ctx.lineTo(-18, 0); ctx.moveTo(18, 0); ctx.lineTo(30, 0);
+    ctx.moveTo(0, 18); ctx.lineTo(0, 26); ctx.stroke();
+    ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(0, 0, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+
+    if (flash > 0) { ctx.fillStyle = `rgba(${flashColor},${flash * 0.35})`; ctx.fillRect(0, 0, W, H); }
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    update(dt); draw();
+    requestAnimationFrame(frame);
+  }
+  reset();
+  updateHud();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -10,6 +10,8 @@ AirPods  ──Bluetooth──▶  HeadBridge.app (Mac menu bar)  ──ws://loc
 
 **Live demo:** https://markplaga.github.io/HeadBridge/ (works without AirPods too: click "Use mouse instead").
 
+**Game:** [Wormhole](https://markplaga.github.io/HeadBridge/wormhole.html) — fly through a twisting tunnel of rings by turning, nodding and tilting your head. Nod to start, keep a streak going for multipliers, and don't scrape the rings. Mouse and arrow keys work too.
+
 ## Why
 
 Browsers can't talk to AirPods sensors directly (Web Bluetooth only speaks BLE, and AirPods send motion over classic Bluetooth). Apple's own API, `CMHeadphoneMotionManager`, only works in native apps. HeadBridge is the missing link: one small native app, and then head tracking is just another event in JavaScript.
