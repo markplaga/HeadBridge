@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Night the Moon Went Missing — a HeadBridge story</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body { font: 15px/1.45 ui-sans-serif, -apple-system, "Helvetica Neue", Arial, sans-serif; color: #f4efe6;
+    background: linear-gradient(#0b1230 0%, #172452 45%, #1d2b4f 62%, #0e1a2a 100%); }
+  #sky { position: fixed; inset: 0; pointer-events: none; }
+  .star { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #fff; opacity: .7; }
+  #world { position: fixed; inset: 0; }
+  /* Pond */
+  #pond { position: absolute; left: 50%; top: 62%; width: 160vw; height: 46vh; transform: translateX(-50%);
+    border-radius: 50%; background: radial-gradient(ellipse at 50% 30%, #23406a 0%, #142944 55%, #0b1828 100%);
+    box-shadow: inset 0 10px 40px rgba(0,0,0,.5); }
+  #moonRef { position: absolute; left: 50%; top: 14%; width: 90px; height: 34px; transform: translateX(-50%);
+    border-radius: 50%; background: radial-gradient(ellipse, #fff6d8 0%, #ffe9a8 40%, rgba(255,233,168,0) 72%);
+    opacity: 0; transition: opacity 2.5s; filter: blur(1px); }
+  #moonRef.on { opacity: 1; animation: wobble 3s ease-in-out infinite; }
+  @keyframes wobble { 0%,100% { transform: translateX(-50%) scaleX(1); } 50% { transform: translateX(-50%) scaleX(1.12); } }
+  .ripple { position: absolute; left: 50%; top: 18%; width: 140px; height: 40px; margin-left: -70px; border: 1.5px solid rgba(180,210,255,.28);
+    border-radius: 50%; animation: ripple 4s linear infinite; }
+  @keyframes ripple { from { transform: scale(.3); opacity: 1; } to { transform: scale(2.6); opacity: 0; } }
+
+  /* Characters */
+  .who { position: absolute; top: 46%; width: 190px; margin-left: -95px; text-align: center; transform: translateY(-50%); transition: filter .3s; }
+  .who .face { font-size: 92px; line-height: 1; display: inline-block; filter: drop-shadow(0 8px 10px rgba(0,0,0,.45)); transition: transform .2s; }
+  .who.talking .face { animation: talk .28s ease-in-out infinite alternate; }
+  @keyframes talk { from { transform: translateY(0) rotate(-2deg); } to { transform: translateY(-8px) rotate(2deg); } }
+  .who .name { font: 600 18px Georgia, "Times New Roman", serif; margin-top: 6px; letter-spacing: .03em; }
+  .who .ring { position: absolute; left: 50%; top: 46px; width: 140px; height: 140px; margin: -70px 0 0 -70px; border-radius: 50%; }
+  .who .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .who .heard { font-size: 12px; opacity: .65; margin-top: 2px; }
+  .who.dim { filter: brightness(.55) saturate(.7); }
+
+  #reticle { position: fixed; left: 50%; top: 46%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%;
+    border: 2px solid rgba(255,233,168,.8); box-shadow: 0 0 10px rgba(255,233,168,.6); pointer-events: none; }
+
+  #caption { position: fixed; left: 50%; bottom: 7vh; transform: translateX(-50%); width: min(780px, 90vw); text-align: center;
+    font: 22px/1.4 Georgia, "Times New Roman", serif; text-shadow: 0 2px 8px #000; min-height: 2.8em; pointer-events: none; }
+  #caption b { color: #ffd98a; font-weight: 600; }
+
+  header { position: fixed; z-index: 5; top: 12px; left: 16px; right: 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  header h1 { font: 600 20px Georgia, serif; margin: 0 auto 0 0; opacity: .9; }
+  .pill { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid #ffffff40; background: #ffffff14; color: #f4efe6; text-decoration: none; }
+  button.pill { cursor: pointer; } button.pill:hover { background: #ffffff26; }
+  .pill.ok { border-color: #7ee08a99; }
+
+  .screen { position: fixed; z-index: 4; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(8,12,30,.78); }
+  .panel { max-width: 560px; text-align: center; padding: 26px; }
+  .panel h2 { font: 700 44px/1.1 Georgia, "Times New Roman", serif; margin: 0 0 12px; color: #ffe9a8; }
+  .panel p { opacity: .9; }
+  .go { margin-top: 14px; font: 600 18px Georgia, serif; padding: 11px 26px; border-radius: 999px; border: 0; cursor: pointer; background: #ffe9a8; color: #1a1a2e; }
+  .small { font-size: 13px; opacity: .65; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div id="sky"></div>
+<div id="world">
+  <div id="pond"><div class="ripple"></div><div class="ripple" style="animation-delay:-2s"></div><div id="moonRef"></div></div>
+</div>
+<div id="reticle"></div>
+<div id="caption"></div>
+
+<header>
+  <h1>The Night the Moon Went Missing</h1>
+  <span class="pill" id="pHead">Head: looking…</span>
+  <button class="pill" id="btnHand">Use hand</button>
+  <button class="pill" id="btnMouse">Use mouse</button>
+  <button class="pill" id="btnCenter" title="R">Recenter</button>
+  <a class="pill" href="index.html">HeadBridge</a>
+</header>
+
+<div class="screen" id="start">
+  <div class="panel">
+    <h2>The Night the Moon Went Missing</h2>
+    <p>Last night, the moon's reflection vanished from Willow Pond. Four animals were there. They're gathered around you now.</p>
+    <p><b>Turn your head</b> toward an animal and hold your gaze to hear what they saw. When you think you know who did it, <b>look at them and nod</b>.</p>
+    <button class="go" id="btnGo">Begin — or nod</button>
+    <p class="small" style="margin-top:14px">Keyboard: arrow keys look around, Y = nod, N = shake.<br>Best with AirPods (the voices come through them). No AirPods? Use your hand in front of the webcam (tilt it left and right to look around) or the mouse.</p>
+  </div>
+</div>
+
+<script src="headtrack.js"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- the cast ----------
+  // yaw = where each one stands around you, in degrees (negative = your left).
+  const CAST = [
+    { id: 'fox', name: 'Fox', face: '🦊', yaw: -48, voice: { pitch: 1.25, rate: 1.06 }, lines: [
+      "Me? I was hunting in the reeds all night. Never went near the water. Never.",
+      "If you want my opinion, Crow flew right over the pond at midnight. Suspicious, isn't it?",
+      "I did hear a big splash, just before the moon went dark. Probably a fish. A very large fish.",
+    ], accused: "Oh, all right! I sat on it. It was so round and bright, I just wanted to hold it for a while. Here, you can have it back." },
+    { id: 'crow', name: 'Crow', face: '🐦‍⬛', yaw: -16, voice: { pitch: 1.6, rate: 1.18 }, lines: [
+      "I flew over at midnight, yes. The moon was still there, bright as a coin. I'd know. I collect shiny things.",
+      "A little after midnight I saw Tortoise, still trudging toward the water. Slowly. Very slowly.",
+      "Fox's tail was dripping wet this morning. Hunting in the reeds? The reeds have been dry for weeks.",
+    ], accused: "Me? If I'd taken the moon, darling, I'd be wearing it. Look again." },
+    { id: 'owl', name: 'Owl', face: '🦉', yaw: 16, voice: { pitch: 0.75, rate: 0.88 }, lines: [
+      "I do not sleep at night, child. I watched the sky. There was not one cloud. Nothing covered the moon.",
+      "The reflection vanished at exactly one o'clock. I counted the bells from the village.",
+      "Whoever did it is still wet. Water forgets nothing, and neither do I.",
+    ], accused: "Hoo. I was in my tree all night, counting bells. Think it through, little one." },
+    { id: 'tortoise', name: 'Tortoise', face: '🐢', yaw: 48, voice: { pitch: 0.55, rate: 0.74 }, lines: [
+      "I set out for the pond at sunset. I arrived at one o'clock. It is a long way, when you are me.",
+      "When I got there I looked into the water and... no moon. It was already gone. I was very sad.",
+      "There was something in the middle of the pond, though. Something with pointy ears, sitting very, very still.",
+    ], accused: "I only... just... got there. The moon was gone before my nose touched the water." },
+  ];
+  const NARR = { voice: { pitch: 1.0, rate: 0.96 } };
+  const STORY = {
+    intro: "Willow Pond, the morning after. The moon's reflection is gone, and four animals were here all night. Turn toward each one, and listen.",
+    ready: "I think you've heard enough. Do you know who took the moon? Look at them, and nod.",
+    ending: "Fox stood up, the water shivered, and there was the moon again, wobbling back into its place on the pond. And Fox learned that you can't keep the moon. You can only borrow it, one night at a time. The end.",
+    wrong: "The pond stays dark. Look again. Listen again.",
+    shake: "Not sure yet? Keep listening.",
+  };
+
+  // ---------- head / hand / mouse ----------
+  const head = HeadTrack.connect({ smoothing: 0.3 });
+  let pose = { yaw: 0, pitch: 0, roll: 0 };
+  head.on('pose', (p) => { pose = p; });
+  head.on('status', (s) => {
+    const el = $('pHead');
+    $('btnHand').textContent = s.source === 'hand' ? 'Use AirPods' : 'Use hand';
+    $('btnMouse').textContent = s.source === 'mouse' ? 'Use AirPods' : 'Use mouse';
+    if (s.source === 'hand') { el.textContent = s.hand === 'loading' ? 'Hand: starting camera…' : s.handVisible ? 'Hand: tracking' : 'Hand: show your hand'; el.className = 'pill' + (s.handVisible ? ' ok' : ''); }
+    else if (s.hand === 'denied') { el.textContent = 'Camera blocked'; el.className = 'pill'; }
+    else if (s.hand === 'error') { el.textContent = 'Hand tracking failed to load'; el.className = 'pill'; }
+    else if (s.source === 'mouse') { el.textContent = 'Mouse'; el.className = 'pill ok'; }
+    else if (s.bridge === 'open' && s.headphones) { el.textContent = 'Head: AirPods'; el.className = 'pill ok'; }
+    else if (s.bridge === 'open') { el.textContent = 'Head: put AirPods in'; el.className = 'pill'; }
+    else { el.textContent = 'Head: helper app not found'; el.className = 'pill'; }
+  });
+  $('btnHand').onclick = () => head.useHand(head.status.source !== 'hand');
+  $('btnMouse').onclick = () => head.simulate(head.status.source !== 'mouse', document.body);
+  $('btnCenter').onclick = () => head.recenter();
+  addEventListener('keydown', (e) => {
+    if (e.key === 'r' || e.key === 'R') head.recenter();
+    if ((e.key === ' ' || e.key === 'Enter') && state === 'start') { e.preventDefault(); begin(); }
+    if (e.key === 'y' || e.key === 'Y') onNod();        // keyboard stand-ins for nod / shake
+    if (e.key === 'n' || e.key === 'N') onShake();
+    if (e.key === 'ArrowLeft') kbYaw = Math.max(-60, kbYaw - 16);
+    if (e.key === 'ArrowRight') kbYaw = Math.min(60, kbYaw + 16);
+  });
+  let kbYaw = null;
+  // Where you're looking: head turn, or hand tilt (tilt left = look left).
+  function lookYaw() {
+    const v = (head.status.source === 'hand' ? pose.roll * 1.8 : pose.yaw) + (kbYaw || 0);
+    return Math.max(-70, Math.min(70, v));
+  }
+
+  // ---------- voices ----------
+  let voices = [];
+  function loadVoices() {
+    const all = ('speechSynthesis' in window) ? speechSynthesis.getVoices() : [];
+    const en = all.filter(v => /^en/i.test(v.lang));
+    // Prefer a few distinct, natural-sounding Mac voices when present.
+    const want = ['Samantha', 'Daniel', 'Karen', 'Moira', 'Tessa', 'Rishi', 'Fred', 'Alex'];
+    const named = want.map(n => en.find(v => v.name.startsWith(n))).filter(Boolean);
+    voices = named.concat(en.filter(v => !named.includes(v)));
+  }
+  if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+  const voiceFor = (i) => voices.length ? voices[i % voices.length] : null;
+
+  let speaking = false, speakToken = 0;
+  function speak(who, text, done) {
+    const token = ++speakToken;
+    speaking = true;
+    const label = who ? who.name : '';
+    $('caption').innerHTML = (label ? `<b>${label}:</b> ` : '') + text;
+    document.querySelectorAll('.who').forEach(el => el.classList.toggle('talking', who && el.dataset.id === who.id));
+    const finish = () => {
+      if (token !== speakToken) return;
+      speaking = false;
+      document.querySelectorAll('.who').forEach(el => el.classList.remove('talking'));
+      done && done();
+    };
+    if (!('speechSynthesis' in window)) { setTimeout(finish, 900 + text.length * 55); return; }
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    const cfg = who ? who.voice : NARR.voice;
+    const idx = who ? CAST.indexOf(who) + 1 : 0;
+    const v = voiceFor(idx); if (v) u.voice = v;
+    u.pitch = cfg.pitch; u.rate = cfg.rate;
+    u.onend = finish; u.onerror = finish;
+    // Safety net in case the browser never fires onend.
+    setTimeout(finish, 2500 + text.length * 90);
+    speechSynthesis.speak(u);
+  }
+
+  // ---------- night ambience ----------
+  let actx = null;
+  function ambience() {
+    try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+    const chirp = () => {
+      if (!actx) return;
+      const n = 2 + Math.floor(Math.random() * 3), t0 = actx.currentTime, pan = actx.createStereoPanner ? actx.createStereoPanner() : null;
+      if (pan) { pan.pan.value = Math.random() * 2 - 1; pan.connect(actx.destination); }
+      for (let i = 0; i < n; i++) {
+        const o = actx.createOscillator(), g = actx.createGain();
+        o.frequency.value = 4200 + Math.random() * 600; o.type = 'sine';
+        g.gain.setValueAtTime(0, t0 + i * 0.09); g.gain.linearRampToValueAtTime(0.012, t0 + i * 0.09 + 0.01);
+        g.gain.linearRampToValueAtTime(0, t0 + i * 0.09 + 0.05);
+        o.connect(g).connect(pan || actx.destination); o.start(t0 + i * 0.09); o.stop(t0 + i * 0.09 + 0.06);
+      }
+      setTimeout(chirp, 700 + Math.random() * 2200);
+    };
+    chirp();
+  }
+  function chime() {
+    if (!actx) return;
+    [523, 659, 784, 1047, 1319].forEach((f, i) => {
+      const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + i * 0.18;
+      o.frequency.value = f; o.type = 'triangle';
+      g.gain.setValueAtTime(0.07, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+      o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 1.5);
+    });
+  }
+
+  // ---------- scene ----------
+  const sky = $('sky');
+  for (let i = 0; i < 140; i++) {
+    const s = document.createElement('div'); s.className = 'star';
+    s.style.left = Math.random() * 100 + '%'; s.style.top = Math.random() * 45 + '%';
+    s.style.opacity = 0.25 + Math.random() * 0.7; s.dataset.par = 0.3 + Math.random() * 0.4;
+    sky.appendChild(s);
+  }
+  const world = $('world');
+  const R = 2 * Math.PI * 64;
+  CAST.forEach((c) => {
+    const el = document.createElement('div'); el.className = 'who'; el.dataset.id = c.id;
+    el.innerHTML = `<div class="ring"><svg viewBox="0 0 140 140"><circle cx="70" cy="70" r="64" fill="none" stroke="rgba(255,233,168,.15)" stroke-width="4"/>
+      <circle class="prog" cx="70" cy="70" r="64" fill="none" stroke="#ffe9a8" stroke-width="4" stroke-linecap="round" stroke-dasharray="${R}" stroke-dashoffset="${R}"/></svg></div>
+      <div class="face">${c.face}</div><div class="name">${c.name}</div><div class="heard"></div>`;
+    world.appendChild(el); c.el = el; c.prog = el.querySelector('.prog'); c.heardEl = el.querySelector('.heard'); c.next = 0;
+  });
+
+  // ---------- story state ----------
+  let state = 'start', focus = null, dwell = 0, readyAnnounced = false;
+  const DWELL = 0.8;
+  const heardCount = () => CAST.reduce((n, c) => n + Math.min(c.next, c.lines.length), 0);
+
+  function begin() {
+    if (state !== 'start') return;
+    $('start').classList.add('hidden');
+    head.recenter();
+    ambience();
+    state = 'intro';
+    speak(null, STORY.intro, () => { state = 'listen'; });
+  }
+  $('btnGo').onclick = begin;
+
+  function onNod() {
+    if (state === 'start') return begin();
+    if (state === 'end' || speaking) return;
+    if (!readyAnnounced) return;
+    if (!focus) return;
+    state = 'accuse';
+    dwell = -999;   // don't start their testimony again right after
+    
+    if (focus.id === 'fox') {
+      speak(focus, focus.accused, () => {
+        $('moonRef').classList.add('on'); chime();
+        state = 'end';
+        speak(null, STORY.ending, () => { $('caption').innerHTML = '<b>The end.</b> Reload the page to hear it again.'; });
+      });
+    } else {
+      speak(focus, focus.accused, () => speak(null, STORY.wrong, () => { state = 'listen'; dwell = -999; }));
+    }
+  }
+  function onShake() { if (state === 'listen' && readyAnnounced && !speaking) speak(null, STORY.shake); }
+  head.on('nod', onNod);
+  head.on('shake', onShake);
+
+  function update(dt) {
+    const look = lookYaw();
+    const W = innerWidth, pxPerDeg = W / 110;
+    // Characters and stars pan as you look around.
+    for (const c of CAST) c.el.style.left = (W / 2 + (c.yaw - look) * pxPerDeg) + 'px';
+    for (const s of sky.children) s.style.transform = `translateX(${(-look * pxPerDeg * s.dataset.par).toFixed(1)}px)`;
+    $('pond').style.transform = `translateX(calc(-50% + ${(-look * pxPerDeg * 0.6).toFixed(1)}px))`;
+
+    // Who are you looking at?
+    let best = null, bestD = 11;
+    for (const c of CAST) { const d = Math.abs(c.yaw - look); if (d < bestD) { bestD = d; best = c; } }
+    if (best !== focus) { focus = best; dwell = 0; }
+    for (const c of CAST) c.el.classList.toggle('dim', !!focus && c !== focus);
+
+    if ((state === 'listen') && focus && !speaking) {
+      dwell += dt;
+      if (dwell >= DWELL) {
+        const c = focus, line = c.lines[Math.min(c.next, c.lines.length - 1)];
+        c.next++; dwell = -999;   // don't retrigger until you look away
+        c.heardEl.textContent = '●'.repeat(Math.min(c.next, c.lines.length)) + '○'.repeat(Math.max(0, c.lines.length - c.next));
+        speak(c, line, () => {
+          // Keep looking to hear their next line; once they're out of lines, look away and back to repeat.
+          if (focus === c) dwell = c.next < c.lines.length ? -0.7 : -999;
+          if (!readyAnnounced && heardCount() >= 7 && CAST.every(k => k.next >= 1)) {
+            readyAnnounced = true; speak(null, STORY.ready);
+          }
+        });
+      }
+    }
+    for (const c of CAST) {
+      const p = c === focus && state === 'listen' && !speaking ? Math.max(0, Math.min(1, dwell / DWELL)) : 0;
+      c.prog.setAttribute('stroke-dashoffset', (R * (1 - p)).toFixed(1));
+    }
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    update(dt);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  window.__story = { get state() { return state; }, get focus() { return focus && focus.id; }, cast: CAST };
+})();
+</script>
+</body>
+</html>

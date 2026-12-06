@@ -14,6 +14,8 @@ AirPods  ──Bluetooth──▶  HeadBridge.app (Mac menu bar)  ──ws://loc
 
 **Game:** [Tilt Maze](https://markplaga.github.io/HeadBridge/tilt.html) — tilt your head to tip a wooden maze board and roll a steel ball past the holes to the goal. Endless generated levels, best times, and a "Laser SVG" button that exports any level for the laser cutter (red = cut, blue = score).
 
+**Story:** [The Night the Moon Went Missing](https://markplaga.github.io/HeadBridge/story.html) — a spoken mystery with four animal witnesses standing around you. Turn toward one and hold your gaze to hear their testimony in their own voice; when you've worked it out, look at the culprit and nod. Characters, voices and lines are all in one `CAST` list at the top of the script, so new stories are easy to write.
+
 ## Why
 
 Browsers can't talk to AirPods sensors directly (Web Bluetooth only speaks BLE, and AirPods send motion over classic Bluetooth). Apple's own API, `CMHeadphoneMotionManager`, only works in native apps. HeadBridge is the missing link: one small native app, and then head tracking is just another event in JavaScript.
