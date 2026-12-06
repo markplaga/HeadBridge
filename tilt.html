@@ -9,7 +9,7 @@
   html, body { margin: 0; height: 100%; }
   body { background: radial-gradient(circle at 50% 40%, #fbf7ef 0, var(--paper) 55%, #e6dccb 100%);
     color: var(--ink); font: 15px/1.45 ui-sans-serif, -apple-system, "Helvetica Neue", Arial, sans-serif; overflow: hidden; }
-  header { display: flex; align-items: baseline; gap: 18px; padding: 14px 22px 0; flex-wrap: wrap; }
+  header { position: relative; z-index: 5; display: flex; align-items: baseline; gap: 18px; padding: 14px 22px 0; flex-wrap: wrap; }
   h1 { font: 600 26px/1 Georgia, "Times New Roman", serif; margin: 0; }
   .stat { display: flex; flex-direction: column; }
   .stat .lbl { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
@@ -24,7 +24,7 @@
   #caption { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); font: italic 19px Georgia, serif;
     background: var(--ink); color: var(--paper); padding: 7px 16px; border-radius: 999px; opacity: 0; transition: opacity .3s; pointer-events: none; white-space: nowrap; }
   #caption.show { opacity: .92; }
-  .screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(244,239,230,.82); backdrop-filter: blur(2px); }
+  .screen { position: fixed; z-index: 4; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(244,239,230,.82); backdrop-filter: blur(2px); }
   .panel { text-align: center; max-width: 520px; padding: 26px; }
   .panel h2 { font: 700 46px/1.05 Georgia, "Times New Roman", serif; margin: 0 0 10px; }
   .panel p { margin: 8px 0; }
@@ -43,6 +43,7 @@
   <div class="stat"><span class="lbl">Best</span><span class="val" id="best">—</span></div>
   <div class="tools">
     <span class="pill" id="pHead">Head: looking…</span>
+    <button class="pill" id="btnHand">Use hand</button>
     <button class="pill" id="btnMouse">Use mouse</button>
     <button class="pill" id="btnVoice">Voice: on</button>
     <button class="pill" id="btnCenter" title="R">Recenter</button>
@@ -59,7 +60,7 @@
     <h2>Tilt Maze</h2>
     <p><b>Tilt your head</b> left and right, and <b>look up and down</b>, to tip the board. Roll the steel ball to the glowing goal. Mind the holes.</p>
     <button class="go" id="btnGo">Start — or nod</button>
-    <p class="small" style="margin-top:12px">Sit comfortably and look straight at the screen first. No AirPods? Use the mouse or arrow keys.<br>Every level can be downloaded as an SVG to cut on a laser.</p>
+    <p class="small" style="margin-top:12px">Sit comfortably and look straight at the screen first. No AirPods? Click <b>Use hand</b> and steer with your palm in front of the webcam (twist like a doorknob to roll left/right, tip your fingers back and forward to roll up/down), or use the mouse or arrow keys.<br>Every level can be downloaded as an SVG to cut on a laser.</p>
   </div>
 </div>
 <div class="screen hidden" id="done">
@@ -83,7 +84,13 @@
   head.on('pose', (p) => { pose = p; });
   head.on('status', (s) => {
     const el = $('pHead');
-    if (s.source === 'mouse') { el.textContent = 'Head: mouse'; el.className = 'pill ok'; }
+    $('btnHand').textContent = s.source === 'hand' ? 'Use AirPods' : 'Use hand';
+    if (s.source === 'hand') {
+      el.textContent = s.hand === 'loading' ? 'Hand: starting camera…' : s.handVisible ? 'Hand: tracking' : 'Hand: show your palm';
+      el.className = 'pill' + (s.handVisible ? ' ok' : '');
+    } else if (s.hand === 'denied') { el.textContent = 'Camera blocked'; el.className = 'pill'; }
+    else if (s.hand === 'error') { el.textContent = 'Hand tracking failed to load'; el.className = 'pill'; }
+    else if (s.source === 'mouse') { el.textContent = 'Head: mouse'; el.className = 'pill ok'; }
     else if (s.bridge === 'open' && s.headphones) { el.textContent = 'Head: AirPods'; el.className = 'pill ok'; }
     else if (s.bridge === 'open') { el.textContent = 'Head: put AirPods in'; el.className = 'pill'; }
     else { el.textContent = 'Head: helper app not found'; el.className = 'pill'; }
@@ -91,6 +98,7 @@
   });
   head.on('nod', () => { if (state === 'start') begin(); else if (state === 'done') nextLevel(); });
   $('btnMouse').onclick = () => head.simulate(head.status.source !== 'mouse', document.body);
+  $('btnHand').onclick = () => head.useHand(head.status.source !== 'hand');
   $('btnCenter').onclick = () => head.recenter();
   const keys = {};
   addEventListener('keydown', (e) => {
@@ -102,7 +110,8 @@
 
   // Tilt in degrees: x + = right side down, y + = bottom edge down.
   function tilt() {
-    let tx = head.status.source === 'mouse' ? pose.yaw * 0.6 : pose.roll;
+    const src = head.status.source;
+    let tx = src === 'mouse' ? pose.yaw * 0.6 : src === 'hand' ? pose.yaw : pose.roll;
     let ty = -pose.pitch;
     if (keys.ArrowLeft) tx = -14; if (keys.ArrowRight) tx = 14;
     if (keys.ArrowUp) ty = -14; if (keys.ArrowDown) ty = 14;

@@ -158,6 +158,7 @@
       <div class="row" style="margin-top:12px">
         <button id="btnCenter" title="Shortcut: R">Recenter</button>
         <button id="btnSim" title="Shortcut: M">Use mouse instead</button>
+        <button id="btnHand" title="Shortcut: H">Use hand (webcam)</button>
       </div>
     </div>
 
@@ -180,7 +181,7 @@
         <li>Open <b>HeadBridge.app</b> and allow Motion access.</li>
         <li>Put your AirPods in. This page connects on its own.</li>
       </ol>
-      <p style="margin:10px 0 0;color:var(--muted);font-size:13px">No AirPods handy? Click “Use mouse instead.” If Safari won't connect, try Chrome.</p>
+      <p style="margin:10px 0 0;color:var(--muted);font-size:13px">No AirPods handy? Click “Use hand” to steer with your palm in front of the webcam, or “Use mouse instead.” If Safari won't connect, try Chrome.</p>
     </div>
   </aside>
 </main>
@@ -204,8 +205,12 @@
     if (s.auth === 'denied' || s.auth === 'restricted') { podsText = 'Motion permission off'; podsClass = 'pill warn'; }
     else if (s.headphones) { podsText = 'AirPods streaming'; podsClass = 'pill on'; }
     pp.className = podsClass; pp.textContent = podsText;
-    ps.className = 'pill on'; ps.textContent = 'Source: ' + (s.source === 'mouse' ? 'mouse' : 'AirPods');
+    const srcName = s.source === 'mouse' ? 'mouse' : s.source === 'hand' ? (s.handVisible ? 'hand' : s.hand === 'loading' ? 'hand (starting camera…)' : 'hand (show your palm)') : 'AirPods';
+    ps.className = 'pill on'; ps.textContent = 'Source: ' + srcName;
+    if (s.hand === 'denied') { ps.className = 'pill warn'; ps.textContent = 'Camera blocked'; }
+    if (s.hand === 'error') { ps.className = 'pill warn'; ps.textContent = 'Hand tracking failed to load'; }
     $('btnSim').classList.toggle('active', s.source === 'mouse');
+    $('btnHand').classList.toggle('active', s.source === 'hand');
   });
 
   tracker.on('pose', (p) => { pose = p; });
@@ -227,12 +232,14 @@
   // ----- controls -----
   $('btnCenter').onclick = () => { tracker.recenter(); points = []; };
   $('btnSim').onclick = () => tracker.simulate(tracker.status.source !== 'mouse', stage);
+  $('btnHand').onclick = () => tracker.useHand(tracker.status.source !== 'hand');
   ['Yaw', 'Pitch', 'Roll'].forEach((k) => {
     $('inv' + k).onchange = (e) => { tracker.opts['invert' + k] = e.target.checked; tracker.recenter(); };
   });
   window.addEventListener('keydown', (e) => {
     if (e.key === 'r' || e.key === 'R') $('btnCenter').click();
     if (e.key === 'm' || e.key === 'M') $('btnSim').click();
+    if (e.key === 'h' || e.key === 'H') $('btnHand').click();
   });
 
   // ----- drawing -----

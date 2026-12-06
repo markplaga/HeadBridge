@@ -8,7 +8,7 @@
   html, body { margin: 0; height: 100%; background: #05030c; overflow: hidden; }
   body { color: #f4efe6; font: 15px/1.4 ui-sans-serif, -apple-system, "Helvetica Neue", Arial, sans-serif; }
   canvas { display: block; width: 100vw; height: 100vh; }
-  .hud { position: fixed; top: 14px; left: 18px; right: 18px; display: flex; gap: 18px; align-items: center; pointer-events: none; }
+  .hud { position: fixed; z-index: 5; top: 14px; left: 18px; right: 18px; display: flex; gap: 18px; align-items: center; pointer-events: none; }
   .hud .big { font: 700 28px/1 Georgia, "Times New Roman", serif; letter-spacing: .02em; }
   .hud .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .14em; opacity: .6; }
   .hud .grp { display: flex; flex-direction: column; gap: 3px; }
@@ -21,7 +21,7 @@
   button.pill:hover { background: #ffffff22; }
   #caption { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); font: italic 20px Georgia, serif; color: #ffe2b0; text-shadow: 0 0 12px #000; opacity: 0; transition: opacity .3s; pointer-events: none; white-space: nowrap; }
   #caption.show { opacity: 1; }
-  .screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle, #05030c55 0, #05030cdd 70%); }
+  .screen { position: fixed; z-index: 4; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle, #05030c55 0, #05030cdd 70%); }
   .panel { text-align: center; max-width: 520px; padding: 28px; }
   .panel h1 { font: 700 54px/1 Georgia, "Times New Roman", serif; margin: 0 0 8px; letter-spacing: .02em;
     background: linear-gradient(90deg, #7fd4ff, #c79bff, #ffb347); -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -42,6 +42,7 @@
   <div class="grp"><span class="lbl">Shields</span><span class="lives" id="lives"></span></div>
   <div class="right">
     <span class="pill" id="pHead">Head: looking for HeadBridge…</span>
+    <button class="pill" id="btnHand">Use hand</button>
     <button class="pill" id="btnMouse">Use mouse</button>
     <button class="pill" id="btnVoice">Voice: on</button>
     <button class="pill" id="btnCenter" title="R">Recenter</button>
@@ -55,7 +56,7 @@
     <p>Fly through the rings. <b>Turn your head</b> to steer left and right, <b>look up or down</b> to climb and dive. Tilt your head and the universe tilts with you.</p>
     <p>Miss a ring and you lose a shield. Thread them in a row to build your streak.</p>
     <button class="go" id="btnGo">Start — or nod</button>
-    <p class="small" style="margin-top:14px">Look straight at the screen when you start. No AirPods? Use the mouse or arrow keys.</p>
+    <p class="small" style="margin-top:14px">Look straight at the screen when you start. No AirPods? Click <b>Use hand</b>: hold your palm up to the webcam, twist it like a doorknob to steer, tip your fingers back to climb. Mouse and arrow keys work too.</p>
     <p class="small" id="best"></p>
   </div>
 </div>
@@ -89,7 +90,13 @@
   head.on('pose', (p) => { pose = p; });
   head.on('status', (s) => {
     const el = $('pHead');
-    if (s.source === 'mouse') { el.textContent = 'Head: mouse'; el.className = 'pill ok'; }
+    $('btnHand').textContent = s.source === 'hand' ? 'Use AirPods' : 'Use hand';
+    if (s.source === 'hand') {
+      el.textContent = s.hand === 'loading' ? 'Hand: starting camera…' : s.handVisible ? 'Hand: tracking' : 'Hand: show your palm';
+      el.className = 'pill' + (s.handVisible ? ' ok' : '');
+    } else if (s.hand === 'denied') { el.textContent = 'Camera blocked'; el.className = 'pill'; }
+    else if (s.hand === 'error') { el.textContent = 'Hand tracking failed to load'; el.className = 'pill'; }
+    else if (s.source === 'mouse') { el.textContent = 'Head: mouse'; el.className = 'pill ok'; }
     else if (s.bridge === 'open' && s.headphones) { el.textContent = 'Head: AirPods'; el.className = 'pill ok'; }
     else if (s.bridge === 'open') { el.textContent = 'Head: put AirPods in'; el.className = 'pill'; }
     else { el.textContent = 'Head: helper app not found'; el.className = 'pill'; }
@@ -99,6 +106,7 @@
     if (state === 'start' || state === 'over') begin();
   });
   $('btnMouse').onclick = () => head.simulate(head.status.source !== 'mouse', cv);
+  $('btnHand').onclick = () => head.useHand(head.status.source !== 'hand');
   $('btnCenter').onclick = () => head.recenter();
 
   // Arrow keys as a third way to steer.

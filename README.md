@@ -108,6 +108,26 @@ Raw `yaw` here is CoreMotion's convention (positive = turned **left**). `headtra
 
 Send `{"type":"hello"}` to get a fresh status message.
 
+## Hand tracking (no AirPods needed)
+
+Every page also works with a hand in front of the webcam instead of AirPods, using Google's MediaPipe hand tracker (it runs entirely in the browser; video never leaves your computer). Click **Use hand**, allow the camera, and hold one hand up with your palm toward the camera:
+
+| Hand movement | Acts like |
+|---|---|
+| Twist it like a doorknob (palm turns left/right) | Turning your head (yaw) |
+| Tip your fingers back / forward | Looking up / down (pitch) |
+| Lean your fingers left / right | Tilting your head (roll) |
+| A quick down-up flick of the fingers | A nod |
+
+```js
+head.useHand(true);                  // switch to the webcam hand
+head.useHand(true, { gain: 0.8 });   // more sensitive (default 0.6)
+head.useHand(false);                 // back to AirPods
+head.on('status', s => console.log(s.hand, s.handVisible));
+```
+
+A small camera preview with the tracked hand shows in the bottom-left corner. Hand mode doesn't need the HeadBridge helper app, so it works on any computer with a webcam (Chrome works best).
+
 ## Browser notes
 
 - **Chrome, Edge, Firefox:** a page on `https://` may connect to `ws://localhost`. The GitHub Pages demo works.

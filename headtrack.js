@@ -48,7 +48,7 @@
       this.needsCenter = this.opts.autoRecenter;
       this.smoothed = null;
       this.latest = null;
-      this.status = { bridge: 'connecting', headphones: false, auth: 'unknown', available: null, source: 'airpods' };
+      this.status = { bridge: 'connecting', headphones: false, auth: 'unknown', available: null, source: 'airpods', hand: 'off', handVisible: false };
       this._g = { turn: 0, tilt: 0, nodDownAt: 0, shake: [] };
       this._sim = null;
       this._open();
@@ -74,14 +74,14 @@
       this._setStatus({ bridge: 'connecting' });
       ws.onopen = () => {
         this._setStatus({ bridge: 'open' });
-        this.needsCenter = this.opts.autoRecenter || !this.center;
+        if (!this._sim && !this._hand) this.needsCenter = this.opts.autoRecenter || !this.center;
         try { ws.send(JSON.stringify({ type: 'hello' })); } catch (e) {}
       };
       ws.onmessage = (ev) => {
         let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
         if (msg.type === 'status') {
           this._setStatus({ headphones: !!msg.headphones, auth: msg.auth, available: msg.available, error: msg.error || null });
-        } else if (msg.type === 'pose' && !this._sim) {
+        } else if (msg.type === 'pose' && !this._sim && !this._hand) {
           if (!this.status.headphones) this._setStatus({ headphones: true });
           this._ingest(msg.yaw, msg.pitch, msg.roll, msg, 'airpods');
         }
@@ -107,6 +107,7 @@
       this.closed = true;
       clearTimeout(this._retryTimer);
       this.simulate(false);
+      this.useHand(false);
       if (this.ws) this.ws.close();
     }
 
@@ -200,6 +201,7 @@
         return;
       }
       if (this._sim) return;
+      this.useHand(false);
       const el = target || window;
       const fn = (e) => {
         const w = el === window ? window.innerWidth : el.clientWidth;
@@ -218,11 +220,164 @@
       this.needsCenter = false;
       this._setStatus({ source: 'mouse' });
     }
+
+    // ---------- hand tracking (webcam, no helper app needed) ----------
+    // Hold one hand up, palm toward the camera, fingers pointing up:
+    //   twist it like a doorknob (palm turns left/right) -> turn (yaw)
+    //   lean the fingers left/right                      -> tilt (roll)
+    //   tip the fingers back/forward                     -> look up/down (pitch)
+    //   a quick down-up flick of the fingers counts as a nod.
+    async useHand(on, options) {
+      if (!on) {
+        if (this._hand) {
+          const h = this._hand; this._hand = null;
+          h.stopped = true;
+          try { h.stream && h.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+          try { h.landmarker && h.landmarker.close(); } catch (e) {}
+          if (h.box && h.box.parentNode) h.box.parentNode.removeChild(h.box);
+          this.needsCenter = true;
+          this._setStatus({ source: 'airpods', hand: 'off', handVisible: false });
+        }
+        return;
+      }
+      if (this._hand) return;
+      this.simulate(false);
+      const o = Object.assign({ gain: 0.6, preview: true, mirror: true }, this.opts.hand || {}, options || {});
+      const h = this._hand = { o, stopped: false, seen: false, lastSeen: 0 };
+      this._setStatus({ source: 'hand', hand: 'loading', handVisible: false });
+
+      try {
+        const vision = await import(HAND_LIB);
+        if (h.stopped) return;
+        const fileset = await vision.FilesetResolver.forVisionTasks(HAND_WASM);
+        const make = (delegate) => vision.HandLandmarker.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: HAND_MODEL, delegate },
+          runningMode: 'VIDEO', numHands: 1,
+          minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5,
+        });
+        try { h.landmarker = await make('GPU'); } catch (e) { h.landmarker = await make('CPU'); }
+        if (h.stopped) { h.landmarker.close(); return; }
+
+        h.stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' }, audio: false });
+        if (h.stopped) { h.stream.getTracks().forEach(t => t.stop()); return; }
+        const video = h.video = document.createElement('video');
+        video.playsInline = true; video.muted = true; video.srcObject = h.stream;
+        await video.play();
+        this._buildPreview(h);
+        this._setStatus({ hand: 'ready' });
+      } catch (err) {
+        console.error('HeadTrack hand tracking failed:', err);
+        const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+        this._hand = null;
+        if (h.stream) h.stream.getTracks().forEach(t => t.stop());
+        this._setStatus({ source: 'airpods', hand: denied ? 'denied' : 'error', handVisible: false });
+        this._emit('handerror', { error: err, denied });
+        return;
+      }
+
+      let lastT = -1;
+      const tick = () => {
+        if (h.stopped || this._hand !== h) return;
+        const now = performance.now();
+        if (h.video.readyState >= 2 && h.video.currentTime !== lastT) {
+          lastT = h.video.currentTime;
+          let res = null;
+          try { res = h.landmarker.detectForVideo(h.video, now); } catch (e) {}
+          const lm = res && res.landmarks && res.landmarks[0];
+          const wl = res && res.worldLandmarks && res.worldLandmarks[0];
+          if (lm && wl) {
+            h.lastSeen = now;
+            if (!this.status.handVisible) this._setStatus({ handVisible: true });
+            if (!h.seen) { h.seen = true; this.needsCenter = true; }
+            const a = handAngles(wl, h.o.mirror);
+            const g = h.o.gain;
+            this._ingest(a.yaw * g, a.pitch * g, a.roll * g, { hand: a, landmarks: lm }, 'hand');
+          } else if (now - h.lastSeen > 250) {
+            if (this.status.handVisible) this._setStatus({ handVisible: false });
+            this._relax();
+          }
+          this._drawPreview(h, lm);
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }
+
+    // With no hand in view, ease the pose back to neutral so games don't keep drifting.
+    _relax() {
+      if (!this.smoothed) return;
+      const k = 0.15;
+      this.smoothed.yaw *= 1 - k; this.smoothed.pitch *= 1 - k; this.smoothed.roll *= 1 - k;
+      this.latest = Object.assign({}, this.latest || {}, {
+        yaw: this.smoothed.yaw, pitch: this.smoothed.pitch, roll: this.smoothed.roll,
+        rawYaw: 0, rawPitch: 0, rawRoll: 0, source: 'hand', time: performance.now(),
+      });
+      this._emit('pose', this.latest);
+    }
+
+    _buildPreview(h) {
+      if (!h.o.preview) return;
+      const box = h.box = document.createElement('div');
+      box.style.cssText = 'position:fixed;left:14px;bottom:14px;width:176px;height:132px;border-radius:12px;overflow:hidden;' +
+        'z-index:2147483000;box-shadow:0 6px 18px rgba(0,0,0,.35);background:#111;border:2px solid rgba(255,255,255,.6);pointer-events:none';
+      const v = h.video;
+      v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.85;' + (h.o.mirror ? 'transform:scaleX(-1);' : '');
+      const c = h.canvas = document.createElement('canvas');
+      c.width = 176 * 2; c.height = 132 * 2;
+      c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;';
+      const label = h.label = document.createElement('div');
+      label.style.cssText = 'position:absolute;left:0;right:0;bottom:0;padding:3px 6px;font:11px -apple-system,Arial,sans-serif;color:#fff;background:rgba(0,0,0,.45);text-align:center';
+      label.textContent = 'Show one hand, palm to camera';
+      box.appendChild(v); box.appendChild(c); box.appendChild(label);
+      document.body.appendChild(box);
+    }
+
+    _drawPreview(h, lm) {
+      if (!h.canvas) return;
+      const c = h.canvas, g = c.getContext('2d');
+      g.clearRect(0, 0, c.width, c.height);
+      h.box.style.borderColor = lm ? 'rgba(126,224,138,.9)' : 'rgba(255,255,255,.5)';
+      h.label.textContent = lm ? 'Hand tracking' : 'Show one hand, palm to camera';
+      if (!lm) return;
+      // Match object-fit: cover for a 4:3 video in a 4:3 box.
+      const X = (p) => (h.o.mirror ? 1 - p.x : p.x) * c.width, Y = (p) => p.y * c.height;
+      g.strokeStyle = 'rgba(126,224,138,.95)'; g.lineWidth = 3;
+      for (const [a, b] of HAND_BONES) { g.beginPath(); g.moveTo(X(lm[a]), Y(lm[a])); g.lineTo(X(lm[b]), Y(lm[b])); g.stroke(); }
+      g.fillStyle = '#ffb347';
+      for (const p of lm) { g.beginPath(); g.arc(X(p), Y(p), 4, 0, Math.PI * 2); g.fill(); }
+    }
+  }
+
+  // ---------- hand tracking helpers ----------
+  const HAND_LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+  const HAND_WASM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
+  const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+  const HAND_BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+
+  // Palm orientation from MediaPipe world landmarks (meters; x right, y down, z away from camera).
+  // Returns degrees in the library's convention: yaw + = right, pitch + = up, roll + = tilt right.
+  function handAngles(w, mirror) {
+    const P = (i) => ({ x: mirror ? -w[i].x : w[i].x, y: w[i].y, z: w[i].z });
+    const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+    const norm = (v) => { const l = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; };
+    const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+    const wrist = P(0), indexK = P(5), middleK = P(9), pinkyK = P(17);
+    const up = norm(sub(middleK, wrist));              // wrist -> fingers
+    const across = norm(sub(indexK, pinkyK));          // pinky -> index
+    let n = norm(cross(across, up));                   // palm normal
+    if (n.z > 0) n = { x: -n.x, y: -n.y, z: -n.z };    // make it face the camera, whichever hand / side
+    const D = 180 / Math.PI;
+    return {
+      roll: Math.atan2(up.x, -up.y) * D,               // fingers lean right = tilt right
+      yaw: Math.atan2(n.x, -n.z) * D,                  // palm swings to face right = turn right
+      pitch: Math.atan2(-n.y, -n.z) * D,               // palm tips to face up = look up
+    };
   }
 
   const HeadTrack = {
     connect(options) { return new HeadTracker(options); },
     HeadTracker,
+    handAngles,
     version: '0.1.0',
   };
 
