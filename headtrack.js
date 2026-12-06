@@ -242,7 +242,7 @@
       }
       if (this._hand) return;
       this.simulate(false);
-      const o = Object.assign({ gain: 0.6, preview: true, mirror: true }, this.opts.hand || {}, options || {});
+      const o = Object.assign({ gain: 0.6, preview: true, mirror: true, flip: true }, this.opts.hand || {}, options || {});
       const h = this._hand = { o, stopped: false, seen: false, lastSeen: 0 };
       this._setStatus({ source: 'hand', hand: 'loading', handVisible: false });
 
@@ -290,7 +290,7 @@
             if (!this.status.handVisible) this._setStatus({ handVisible: true });
             if (!h.seen) { h.seen = true; this.needsCenter = true; }
             const a = handAngles(wl, h.o.mirror);
-            const g = h.o.gain;
+            const g = h.o.flip ? -h.o.gain : h.o.gain;   // flip: every hand direction reversed
             this._ingest(a.yaw * g, a.pitch * g, a.roll * g, { hand: a, landmarks: lm }, 'hand');
           } else if (now - h.lastSeen > 250) {
             if (this.status.handVisible) this._setStatus({ handVisible: false });

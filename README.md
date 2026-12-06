@@ -122,6 +122,7 @@ Every page also works with a hand in front of the webcam instead of AirPods, usi
 ```js
 head.useHand(true);                  // switch to the webcam hand
 head.useHand(true, { gain: 0.8 });   // more sensitive (default 0.6)
+head.useHand(true, { flip: false }); // un-mirror all hand directions (default flip: true)
 head.useHand(false);                 // back to AirPods
 head.on('status', s => console.log(s.hand, s.handVisible));
 ```
