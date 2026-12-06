@@ -16,6 +16,8 @@ AirPods  ──Bluetooth──▶  HeadBridge.app (Mac menu bar)  ──ws://loc
 
 **Story:** [The Night the Moon Went Missing](https://markplaga.github.io/HeadBridge/story.html) — a spoken mystery with four animal witnesses standing around you. Turn toward one and hold your gaze to hear their testimony in their own voice; when you've worked it out, look at the culprit and nod. Characters, voices and lines are all in one `CAST` list at the top of the script, so new stories are easy to write.
 
+**Audio game:** [Echo Tunnel](https://markplaga.github.io/HeadBridge/echo.html) — the tunnel game with no visuals. A 3D guide tone floats around you; turn your head to keep it straight ahead (bright and harmonized = on target, dull and off to one side = off target, higher pitch = look up). Gates whoosh in along the tone and chime if you're on it. Play with your eyes closed; press V to peek.
+
 ## Why
 
 Browsers can't talk to AirPods sensors directly (Web Bluetooth only speaks BLE, and AirPods send motion over classic Bluetooth). Apple's own API, `CMHeadphoneMotionManager`, only works in native apps. HeadBridge is the missing link: one small native app, and then head tracking is just another event in JavaScript.

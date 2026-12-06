@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Echo Tunnel — an audio-only HeadBridge game</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #d9d3c7; overflow: hidden;
+    font: 15px/1.5 ui-sans-serif, -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  header { position: fixed; z-index: 5; top: 12px; left: 16px; right: 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; opacity: .55; }
+  header:hover { opacity: 1; }
+  header h1 { font: 600 18px Georgia, serif; margin: 0 auto 0 0; }
+  .pill { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid #ffffff30; background: #ffffff0d; color: #d9d3c7; text-decoration: none; }
+  button.pill { cursor: pointer; } button.pill:hover { background: #ffffff1f; }
+  .pill.ok { border-color: #7ee08a88; }
+  #dark { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 6px; pointer-events: none; }
+  #dark .msg { font: italic 22px Georgia, serif; opacity: .35; }
+  #dark .sub { font-size: 13px; opacity: .25; }
+  #peek { position: fixed; inset: 0; display: none; }
+  .screen { position: fixed; z-index: 4; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; }
+  .panel { max-width: 560px; text-align: center; padding: 26px; }
+  .panel h2 { font: 700 46px/1.1 Georgia, "Times New Roman", serif; margin: 0 0 12px; color: #f2e6c9; }
+  .panel p { opacity: .85; }
+  .panel ul { text-align: left; display: inline-block; margin: 8px 0; padding-left: 20px; opacity: .85; }
+  .go { margin-top: 14px; font: 600 18px Georgia, serif; padding: 11px 26px; border-radius: 999px; border: 0; cursor: pointer; background: #f2e6c9; color: #111; }
+  .small { font-size: 13px; opacity: .55; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Echo Tunnel</h1>
+  <span class="pill" id="pHead">Head: looking…</span>
+  <button class="pill" id="btnHand">Use hand</button>
+  <button class="pill" id="btnMouse">Use mouse</button>
+  <button class="pill" id="btnCenter" title="R">Recenter</button>
+  <button class="pill" id="btnPeek" title="V">Peek: off</button>
+  <a class="pill" href="index.html">HeadBridge</a>
+</header>
+
+<div id="dark"><div class="msg" id="darkMsg">Close your eyes.</div><div class="sub" id="darkSub">Follow the tone.</div></div>
+<canvas id="peek"></canvas>
+
+<div class="screen" id="start">
+  <div class="panel">
+    <h2>Echo Tunnel</h2>
+    <p>A tunnel you can only hear. Put on your AirPods, close your eyes, and fly.</p>
+    <ul>
+      <li>A <b>guide tone</b> floats somewhere around you. <b>Turn your head toward it</b> to keep it straight ahead.</li>
+      <li>When you're right on it, the tone gets <b>bright and clear</b> and a soft <b>harmony</b> joins in. Off target, it goes dull and moves to one ear.</li>
+      <li>A <b>higher</b> pitch means look <b>up</b>; a <b>lower</b> pitch means look <b>down</b>.</li>
+      <li><b>Gates</b> whoosh toward you. If you're on the tone when one arrives, it chimes. Miss three and you're out.</li>
+    </ul>
+    <button class="go" id="btnGo">Start — or nod</button>
+    <p class="small" style="margin-top:14px">Headphones required (the left/right sound is the whole game).<br>No AirPods? Use your hand (tilt to turn, tip to look up/down), the mouse, or the arrow keys. Press V to peek.</p>
+  </div>
+</div>
+
+<script src="headtrack.js"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- input ----------
+  const head = HeadTrack.connect({ smoothing: 0.45 });
+  let pose = { yaw: 0, pitch: 0, roll: 0 };
+  head.on('pose', (p) => { pose = p; });
+  head.on('status', (s) => {
+    const el = $('pHead');
+    $('btnHand').textContent = s.source === 'hand' ? 'Use AirPods' : 'Use hand';
+    $('btnMouse').textContent = s.source === 'mouse' ? 'Use AirPods' : 'Use mouse';
+    if (s.source === 'hand') { el.textContent = s.hand === 'loading' ? 'Hand: starting camera…' : s.handVisible ? 'Hand: tracking' : 'Hand: show your hand'; el.className = 'pill' + (s.handVisible ? ' ok' : ''); }
+    else if (s.hand === 'denied') { el.textContent = 'Camera blocked'; el.className = 'pill'; }
+    else if (s.hand === 'error') { el.textContent = 'Hand tracking failed to load'; el.className = 'pill'; }
+    else if (s.source === 'mouse') { el.textContent = 'Mouse'; el.className = 'pill ok'; }
+    else if (s.bridge === 'open' && s.headphones) { el.textContent = 'Head: AirPods'; el.className = 'pill ok'; }
+    else if (s.bridge === 'open') { el.textContent = 'Head: put AirPods in'; el.className = 'pill'; }
+    else { el.textContent = 'Head: helper app not found'; el.className = 'pill'; }
+  });
+  $('btnHand').onclick = () => head.useHand(head.status.source !== 'hand');
+  $('btnMouse').onclick = () => head.simulate(head.status.source !== 'mouse', document.body);
+  $('btnCenter').onclick = () => head.recenter();
+  head.on('nod', () => { if (state !== 'play') begin(); });
+
+  const keys = {};
+  addEventListener('keydown', (e) => {
+    keys[e.key] = true;
+    if (e.key === 'r' || e.key === 'R') head.recenter();
+    if (e.key === 'v' || e.key === 'V') togglePeek();
+    if ((e.key === ' ' || e.key === 'Enter') && state !== 'play') { e.preventDefault(); begin(); }
+  });
+  addEventListener('keyup', (e) => { keys[e.key] = false; });
+
+  // Keyboard aim drifts with the arrow keys; head/hand/mouse aim is absolute.
+  let kbYaw = 0, kbPitch = 0;
+  function aim(dt) {
+    if (keys.ArrowLeft) kbYaw -= 45 * dt; if (keys.ArrowRight) kbYaw += 45 * dt;
+    if (keys.ArrowUp) kbPitch += 35 * dt; if (keys.ArrowDown) kbPitch -= 35 * dt;
+    kbYaw = Math.max(-60, Math.min(60, kbYaw)); kbPitch = Math.max(-40, Math.min(40, kbPitch));
+    const hand = head.status.source === 'hand';
+    const y = (hand ? pose.roll * 1.6 : pose.yaw) + kbYaw;
+    const p = (hand ? pose.pitch * 1.2 : pose.pitch) + kbPitch;
+    return { yaw: y, pitch: p };
+  }
+
+  // ---------- audio engine ----------
+  let A = null, master, guide, guideOsc, guideOsc2, guideFilter, guideGain, panner, harmony, harmonyGain, lfo, engine, engineFilter, engineGain;
+  function setupAudio() {
+    if (A) { if (A.state === 'suspended') A.resume(); return; }
+    A = new (window.AudioContext || window.webkitAudioContext)();
+    master = A.createGain(); master.gain.value = 0.55; master.connect(A.destination);
+
+    // The guide tone: two detuned oscillators -> lowpass (clarity) -> tremolo -> HRTF panner.
+    panner = A.createPanner();
+    panner.panningModel = 'HRTF'; panner.distanceModel = 'inverse'; panner.refDistance = 1; panner.rolloffFactor = 0;
+    panner.connect(master);
+    guideFilter = A.createBiquadFilter(); guideFilter.type = 'lowpass'; guideFilter.frequency.value = 4000; guideFilter.Q.value = 0.7;
+    guideGain = A.createGain(); guideGain.gain.value = 0;
+    guideOsc = A.createOscillator(); guideOsc.type = 'triangle'; guideOsc.frequency.value = 440;
+    guideOsc2 = A.createOscillator(); guideOsc2.type = 'sine'; guideOsc2.frequency.value = 441.5;
+    const mix = A.createGain(); mix.gain.value = 0.5;
+    guideOsc.connect(mix); guideOsc2.connect(mix); mix.connect(guideFilter);
+    // gentle pulse so the ear can lock on to it
+    const trem = A.createGain(); trem.gain.value = 0.75;
+    lfo = A.createOscillator(); lfo.frequency.value = 3.2;
+    const lfoAmt = A.createGain(); lfoAmt.gain.value = 0.25; lfo.connect(lfoAmt).connect(trem.gain);
+    guideFilter.connect(trem).connect(guideGain).connect(panner);
+
+    // "On target" harmony: a fifth above, centered, fades in when you're locked on.
+    harmony = A.createOscillator(); harmony.type = 'sine'; harmony.frequency.value = 660;
+    harmonyGain = A.createGain(); harmonyGain.gain.value = 0;
+    harmony.connect(harmonyGain).connect(master);
+
+    // Engine rumble: filtered noise that rises with speed.
+    const buf = A.createBuffer(1, A.sampleRate * 2, A.sampleRate), d = buf.getChannelData(0);
+    let last = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; }
+    engine = A.createBufferSource(); engine.buffer = buf; engine.loop = true;
+    engineFilter = A.createBiquadFilter(); engineFilter.type = 'lowpass'; engineFilter.frequency.value = 220;
+    engineGain = A.createGain(); engineGain.gain.value = 0;
+    engine.connect(engineFilter).connect(engineGain).connect(master);
+
+    [guideOsc, guideOsc2, lfo, harmony, engine].forEach(n => n.start());
+  }
+
+  function placeAt(node, az, el, dist) {
+    const r = Math.PI / 180, x = Math.sin(az * r) * Math.cos(el * r), y = Math.sin(el * r), z = -Math.cos(az * r) * Math.cos(el * r);
+    const t = A.currentTime + 0.03;
+    if (node.positionX) { node.positionX.linearRampToValueAtTime(x * dist, t); node.positionY.linearRampToValueAtTime(y * dist, t); node.positionZ.linearRampToValueAtTime(z * dist, t); }
+    else node.setPosition(x * dist, y * dist, z * dist);
+  }
+
+  function chime(streak) {
+    const base = 660 * Math.pow(2, Math.min(streak, 12) / 24), t = A.currentTime;
+    [1, 1.5, 2].forEach((m, i) => {
+      const o = A.createOscillator(), g = A.createGain();
+      o.type = 'sine'; o.frequency.value = base * m;
+      g.gain.setValueAtTime(0.0001, t + i * 0.06); g.gain.exponentialRampToValueAtTime(0.12, t + i * 0.06 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.06 + 0.6);
+      o.connect(g).connect(master); o.start(t + i * 0.06); o.stop(t + i * 0.06 + 0.7);
+    });
+  }
+  function thud(az) {
+    const t = A.currentTime, o = A.createOscillator(), g = A.createGain(), p = A.createStereoPanner();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.4);
+    g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    p.pan.value = Math.max(-1, Math.min(1, az / 45));
+    o.connect(g).connect(p).connect(master); o.start(t); o.stop(t + 0.55);
+  }
+  // A gate approaching: a rising, brightening whoosh from the guide's direction.
+  function whoosh(az, el, dur) {
+    const t = A.currentTime, n = A.createBufferSource(), f = A.createBiquadFilter(), g = A.createGain(), p = A.createPanner();
+    n.buffer = engine.buffer; f.type = 'bandpass'; f.Q.value = 3;
+    f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(3200, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + dur * 0.92); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.15);
+    p.panningModel = 'HRTF'; p.rolloffFactor = 0;
+    n.connect(f).connect(g).connect(p).connect(master);
+    placeAt(p, az, el, 1);
+    n.start(t); n.stop(t + dur + 0.2);
+    return p;
+  }
+  function tick(freq, vol) {
+    const t = A.currentTime, o = A.createOscillator(), g = A.createGain();
+    o.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    o.connect(g).connect(master); o.start(t); o.stop(t + 0.15);
+  }
+
+  // ---------- speech ----------
+  function say(text) {
+    $('darkSub').textContent = text;
+    if (!('speechSynthesis' in window)) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; speechSynthesis.speak(u);
+  }
+
+  // ---------- game ----------
+  let state = 'start', t = 0, level = 1, score = 0, streak = 0, gates = 0, lives = 3;
+  let nextGate = 0, gateDue = null, gatePanner = null, phase = 0, err = 0;
+  let best = 0; try { best = +localStorage.getItem('echo.best') || 0; } catch (e) {}
+
+  // The tunnel's path: where the guide tone sits, in degrees around you.
+  function target(time) {
+    const ampY = Math.min(42, 14 + level * 5), ampP = level >= 2 ? Math.min(22, 6 + level * 3) : 0, sp = 0.18 + level * 0.035;
+    return {
+      yaw: ampY * (Math.sin(time * sp + 0.3) * 0.75 + Math.sin(time * sp * 2.3 + 1.9) * 0.25),
+      pitch: ampP * (Math.sin(time * sp * 0.8 + 2.2) * 0.7 + Math.sin(time * sp * 1.9) * 0.3),
+    };
+  }
+  const tolerance = () => Math.max(7, 13 - level * 0.8);
+
+  function begin() {
+    setupAudio();
+    head.recenter(); kbYaw = kbPitch = 0;
+    t = 0; level = 1; score = 0; streak = 0; gates = 0; lives = 3; gateDue = null;
+    $('start').classList.add('hidden');
+    $('darkMsg').textContent = 'Close your eyes.';
+    state = 'countdown';
+    say('Close your eyes. Find the tone. Three. Two. One. Fly.');
+    guideGain.gain.setTargetAtTime(0.5, A.currentTime, 0.4);
+    engineGain.gain.setTargetAtTime(0.35, A.currentTime, 1.0);
+    setTimeout(() => { if (state === 'countdown') { state = 'play'; nextGate = t + 3.5; } }, 4200);
+  }
+  $('btnGo').onclick = begin;
+
+  function gameOver() {
+    state = 'over';
+    guideGain.gain.setTargetAtTime(0, A.currentTime, 0.3);
+    harmonyGain.gain.setTargetAtTime(0, A.currentTime, 0.2);
+    engineGain.gain.setTargetAtTime(0, A.currentTime, 0.8);
+    const nb = score > best; if (nb) { best = score; try { localStorage.setItem('echo.best', best); } catch (e) {} }
+    say(`Out of shields. You flew through ${gates} gates for ${score} points.` + (nb ? ' A new best!' : ` Your best is ${best}.`) + ' Nod to fly again.');
+    $('darkMsg').textContent = `${score} points · ${gates} gates`;
+    setTimeout(() => { $('start').classList.remove('hidden'); $('btnGo').textContent = 'Fly again — or nod'; }, 6000);
+  }
+
+  function update(dt) {
+    if (!A) return;
+    const a = aim(dt);
+    if (state === 'countdown' || state === 'play') t += dt;
+    const tg = target(t);
+    const az = tg.yaw - a.yaw, el = tg.pitch - a.pitch;
+    err = Math.hypot(az, el * 1.2);
+    const tol = tolerance(), on = err < tol;
+
+    // Guide tone: position, clarity and pitch carry all the information.
+    placeAt(panner, az, el, 1);
+    const clarity = Math.max(0, 1 - err / 60);
+    guideFilter.frequency.setTargetAtTime(350 + 5200 * clarity * clarity, A.currentTime, 0.05);
+    const f = 440 * Math.pow(2, Math.max(-1, Math.min(1, el / 30)) * 0.5);   // up to half an octave up/down
+    guideOsc.frequency.setTargetAtTime(f, A.currentTime, 0.05);
+    guideOsc2.frequency.setTargetAtTime(f * 1.0035, A.currentTime, 0.05);
+    lfo.frequency.setTargetAtTime(on ? 6 : 2.5 + clarity * 2, A.currentTime, 0.1);
+    harmony.frequency.setTargetAtTime(f * 1.5, A.currentTime, 0.05);
+    harmonyGain.gain.setTargetAtTime(state === 'play' || state === 'countdown' ? (on ? 0.09 : 0) : 0, A.currentTime, 0.08);
+    engineFilter.frequency.setTargetAtTime(180 + level * 40, A.currentTime, 0.5);
+
+    if (state !== 'play') return;
+
+    // Gates: announce with a whoosh, then judge when it arrives.
+    const gap = Math.max(1.6, 3.4 - level * 0.25), warn = Math.min(1.4, gap * 0.8);
+    if (gateDue === null && t >= nextGate - warn) {
+      gateDue = nextGate;
+      const at = target(gateDue);
+      gatePanner = whoosh(at.yaw - a.yaw, at.pitch - a.pitch, warn);
+    }
+    if (gatePanner) placeAt(gatePanner, az, el, 1);   // the whoosh rides along the guide tone
+    if (gateDue !== null && t >= gateDue) {
+      gates++; gatePanner = null;
+      if (on) {
+        streak++;
+        const pts = (err < tol * 0.4 ? 20 : 10) * (1 + Math.floor(streak / 5));
+        score += pts; chime(streak);
+        if (streak % 10 === 0) say(`${streak} in a row! ${score} points.`);
+      } else {
+        streak = 0; lives--; thud(az);
+        if (lives <= 0) { gateDue = null; return gameOver(); }
+        say(lives === 1 ? 'Last shield.' : `${lives} shields left.`);
+      }
+      if (gates % 12 === 0) {
+        level++;
+        say(level === 2 ? 'Level two. Now the tone moves up and down too. Higher pitch, look up.' : `Level ${level}. Faster.`);
+      }
+      gateDue = null; nextGate = t + gap;
+    }
+    // A faint tick every second while you're locked on, so you can feel the rhythm.
+    if (on && Math.floor(t) !== Math.floor(t - dt)) tick(1760, 0.015);
+  }
+
+  // ---------- optional peek view (V) ----------
+  const cv = $('peek'), ctx = cv.getContext('2d');
+  let peek = false;
+  function togglePeek() { peek = !peek; cv.style.display = peek ? 'block' : 'none'; $('btnPeek').textContent = 'Peek: ' + (peek ? 'on' : 'off'); }
+  $('btnPeek').onclick = togglePeek;
+  function draw() {
+    if (!peek) return;
+    const W = cv.width = innerWidth, H = cv.height = innerHeight, k = Math.min(W, H) / 110;
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    const a = aim(0), tg = target(t);
+    ctx.strokeStyle = '#333'; ctx.beginPath(); ctx.arc(W / 2, H / 2, tolerance() * k, 0, 6.3); ctx.stroke();
+    const x = W / 2 + (tg.yaw - a.yaw) * k, y = H / 2 - (tg.pitch - a.pitch) * k;
+    ctx.fillStyle = err < tolerance() ? '#7ee08a' : '#f2c26b'; ctx.beginPath(); ctx.arc(x, y, 9, 0, 6.3); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.moveTo(W / 2 - 12, H / 2); ctx.lineTo(W / 2 + 12, H / 2); ctx.moveTo(W / 2, H / 2 - 12); ctx.lineTo(W / 2, H / 2 + 12); ctx.stroke();
+    ctx.fillStyle = '#888'; ctx.font = '14px -apple-system, Arial';
+    ctx.fillText(`score ${score}  streak ${streak}  shields ${lives}  level ${level}  gates ${gates}`, 16, H - 18);
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    update(dt); draw();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  window.__echo = { get state() { return state; }, get score() { return score; }, get gates() { return gates; }, get lives() { return lives; },
+    get err() { return err; }, target: () => target(t), aim: () => aim(0) };
+})();
+</script>
+</body>
+</html>
