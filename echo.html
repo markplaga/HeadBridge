@@ -18,6 +18,7 @@
   #dark .sub { font-size: 13px; opacity: .25; }
   #peek { position: fixed; inset: 0; display: none; }
   .screen { position: fixed; z-index: 4; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; }
+  body.vis .screen { background: rgba(0,0,0,.55); }   /* with visuals on, keep the tunnel visible behind menus */
   .panel { max-width: 560px; text-align: center; padding: 26px; }
   .panel h2 { font: 700 46px/1.1 Georgia, "Times New Roman", serif; margin: 0 0 12px; color: #f2e6c9; }
   .panel p { opacity: .85; }
@@ -101,7 +102,7 @@
     const hand = head.status.source === 'hand';
     const y = (hand ? pose.roll * 1.6 : pose.yaw) + kbYaw;
     const p = (hand ? pose.pitch * 1.2 : pose.pitch) + kbPitch;
-    return { yaw: y, pitch: p };
+    return { yaw: Number.isFinite(y) ? y : 0, pitch: Number.isFinite(p) ? p : 0 };
   }
 
   // ---------- audio engine ----------
@@ -298,6 +299,7 @@
     $('dark').style.display = peek ? 'none' : 'flex';
     $('btnPeek').textContent = 'Visuals: ' + (peek ? 'on' : 'off');
     $('chkVis').checked = peek;
+    document.body.classList.toggle('vis', peek);
     try { localStorage.setItem('echo.visuals', peek ? 'on' : 'off'); } catch (e) {}
   }
   function togglePeek() { peek = !peek; applyPeek(); }
@@ -404,7 +406,8 @@
   let last = performance.now();
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    update(dt); draw(dt);
+    try { update(dt); } catch (e) { console.error('Echo update', e); }
+    try { draw(dt); } catch (e) { console.error('Echo draw', e); }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
