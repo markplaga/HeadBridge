@@ -35,7 +35,8 @@
   <button class="pill" id="btnHand">Use hand</button>
   <button class="pill" id="btnMouse">Use mouse</button>
   <button class="pill" id="btnCenter" title="R">Recenter</button>
-  <button class="pill" id="btnPing" title="P">Ping: off</button>
+  <button class="pill" id="btnSound" title="P: cycle tone / ping / both">Sound: tone</button>
+  <button class="pill" id="btnEvery" title="Ping interval">Ping every 2 s</button>
   <button class="pill" id="btnPeek" title="V">Visuals: off</button>
   <a class="pill" href="index.html">HeadBridge</a>
 </header>
@@ -53,10 +54,18 @@
       <li>A <b>higher</b> pitch means look <b>up</b>; a <b>lower</b> pitch means look <b>down</b>.</li>
       <li><b>Gates</b> whoosh toward you. If you're on the tone when one arrives, it chimes. Miss three and you're out.</li>
     </ul>
-    <p><label style="cursor:pointer"><input type="checkbox" id="chkPing"> Ping mode: no steady tone, just a sonar ping every 2 seconds (harder)</label><br>
+    <p>Guide sound:
+       <label style="cursor:pointer"><input type="radio" name="snd" value="tone"> Steady tone</label>
+       <label style="cursor:pointer"><input type="radio" name="snd" value="ping"> Ping only (harder)</label>
+       <label style="cursor:pointer"><input type="radio" name="snd" value="both"> Both</label><br>
+       Ping every
+       <select id="selEvery" style="font:inherit;background:#111;color:#d9d3c7;border:1px solid #444;border-radius:6px;padding:2px 4px">
+         <option value="0.5">½ second</option><option value="1">1 second</option><option value="1.5">1½ seconds</option>
+         <option value="2">2 seconds</option><option value="3">3 seconds</option><option value="4">4 seconds</option><option value="6">6 seconds</option>
+       </select><br>
        <label style="cursor:pointer"><input type="checkbox" id="chkVis"> Show visuals (for practice, or for friends watching)</label></p>
     <button class="go" id="btnGo">Start — or nod</button>
-    <p class="small" style="margin-top:14px">Headphones required (the left/right sound is the whole game).<br>No AirPods? Use your hand (tilt to turn, tip to look up/down), the mouse, or the arrow keys. Press V any time to show or hide the visuals, P for ping mode.</p>
+    <p class="small" style="margin-top:14px">Headphones required (the left/right sound is the whole game).<br>No AirPods? Use your hand (tilt to turn, tip to look up/down), the mouse, or the arrow keys. Press V any time to show or hide the visuals, P to switch tone / ping / both.</p>
   </div>
 </div>
 
@@ -91,7 +100,7 @@
     keys[e.key] = true;
     if (e.key === 'r' || e.key === 'R') head.recenter();
     if (e.key === 'v' || e.key === 'V') togglePeek();
-    if (e.key === 'p' || e.key === 'P') togglePing();
+    if (e.key === 'p' || e.key === 'P') cycleSound();
     if ((e.key === ' ' || e.key === 'Enter') && state !== 'play') { e.preventDefault(); begin(); }
   });
   addEventListener('keyup', (e) => { keys[e.key] = false; });
@@ -223,20 +232,33 @@
   }
 
   // ---------- game ----------
-  let pingMode = false, pingClock = 0;
-  try { pingMode = localStorage.getItem('echo.ping') === 'on'; } catch (e) {}
-  function applyPing() {
-    $('btnPing').textContent = 'Ping: ' + (pingMode ? 'on' : 'off');
-    $('chkPing').checked = pingMode;
-    $('darkSub').textContent = pingMode ? 'Listen for the ping.' : 'Follow the tone.';
-    try { localStorage.setItem('echo.ping', pingMode ? 'on' : 'off'); } catch (e) {}
-    if (A && guideGain) guideGain.gain.setTargetAtTime(!pingMode && (state === 'play' || state === 'countdown') ? 0.5 : 0, A.currentTime, 0.2);
-    pingClock = 0;
+  const SOUNDS = ['tone', 'ping', 'both'], EVERY = [0.5, 1, 1.5, 2, 3, 4, 6];
+  let sound = 'tone', pingEvery = 2, pingClock = 0;
+  try {
+    const sv = localStorage.getItem('echo.sound'); if (SOUNDS.includes(sv)) sound = sv;
+    else if (localStorage.getItem('echo.ping') === 'on') sound = 'ping';
+    const ev = parseFloat(localStorage.getItem('echo.every')); if (EVERY.includes(ev)) pingEvery = ev;
+  } catch (e) {}
+  const toneOn = () => sound !== 'ping', pingOn = () => sound !== 'tone';
+  const everyLabel = (v) => v === 0.5 ? '½ s' : v === 1.5 ? '1½ s' : v + ' s';
+  function applySound() {
+    $('btnSound').textContent = 'Sound: ' + sound;
+    $('btnEvery').textContent = 'Ping every ' + everyLabel(pingEvery);
+    $('btnEvery').style.display = pingOn() ? '' : 'none';
+    document.querySelectorAll('input[name=snd]').forEach(r => { r.checked = r.value === sound; });
+    $('selEvery').value = String(pingEvery);
+    $('selEvery').disabled = !pingOn();
+    $('darkSub').textContent = sound === 'ping' ? 'Listen for the ping.' : sound === 'both' ? 'Follow the tone and the ping.' : 'Follow the tone.';
+    try { localStorage.setItem('echo.sound', sound); localStorage.setItem('echo.every', String(pingEvery)); } catch (e) {}
+    if (A && guideGain) guideGain.gain.setTargetAtTime(toneOn() && (state === 'play' || state === 'countdown') ? 0.5 : 0, A.currentTime, 0.2);
+    pingClock = Math.min(pingClock, pingEvery);
   }
-  function togglePing() { pingMode = !pingMode; applyPing(); }
-  $('btnPing').onclick = togglePing;
-  $('chkPing').onchange = (e) => { pingMode = e.target.checked; applyPing(); };
-  applyPing();
+  function cycleSound() { sound = SOUNDS[(SOUNDS.indexOf(sound) + 1) % SOUNDS.length]; applySound(); }
+  $('btnSound').onclick = cycleSound;
+  $('btnEvery').onclick = () => { pingEvery = EVERY[(EVERY.indexOf(pingEvery) + 1) % EVERY.length]; applySound(); };
+  document.querySelectorAll('input[name=snd]').forEach(r => r.onchange = () => { sound = r.value; applySound(); });
+  $('selEvery').onchange = (e) => { pingEvery = parseFloat(e.target.value); applySound(); };
+  applySound();
 
   let state = 'start', t = 0, level = 1, score = 0, streak = 0, gates = 0, lives = 3;
   let nextGate = 0, gateDue = null, gatePanner = null, phase = 0, err = 0;
@@ -259,9 +281,9 @@
     $('start').classList.add('hidden');
     $('darkMsg').textContent = 'Close your eyes.';
     state = 'countdown';
-    say(pingMode ? 'Close your eyes. Listen for the ping. Three. Two. One. Fly.' : 'Close your eyes. Find the tone. Three. Two. One. Fly.');
-    guideGain.gain.setTargetAtTime(pingMode ? 0 : 0.5, A.currentTime, 0.4);
-    pingClock = 1.2;   // first ping comes during the countdown
+    say(sound === 'ping' ? 'Close your eyes. Listen for the ping. Three. Two. One. Fly.' : 'Close your eyes. Find the tone. Three. Two. One. Fly.');
+    guideGain.gain.setTargetAtTime(toneOn() ? 0.5 : 0, A.currentTime, 0.4);
+    pingClock = Math.max(0, pingEvery - 0.8);   // first ping comes during the countdown
     engineGain.gain.setTargetAtTime(0.35, A.currentTime, 1.0);
     setTimeout(() => { if (state === 'countdown') { state = 'play'; nextGate = t + 3.5; } }, 4200);
   }
@@ -296,10 +318,10 @@
     guideOsc2.frequency.setTargetAtTime(f * 1.0035, A.currentTime, 0.05);
     lfo.frequency.setTargetAtTime(on ? 6 : 2.5 + clarity * 2, A.currentTime, 0.1);
     harmony.frequency.setTargetAtTime(f * 1.5, A.currentTime, 0.05);
-    harmonyGain.gain.setTargetAtTime(!pingMode && (state === 'play' || state === 'countdown') ? (on ? 0.09 : 0) : 0, A.currentTime, 0.08);
-    if (pingMode && (state === 'play' || state === 'countdown')) {
+    harmonyGain.gain.setTargetAtTime(toneOn() && (state === 'play' || state === 'countdown') ? (on ? 0.09 : 0) : 0, A.currentTime, 0.08);
+    if (pingOn() && (state === 'play' || state === 'countdown')) {
       pingClock += dt;
-      if (pingClock >= 2) { pingClock -= 2; ping(az, el, on, clarity); }
+      if (pingClock >= pingEvery) { pingClock = 0; ping(az, el, on, clarity); }
     }
     engineFilter.frequency.setTargetAtTime(180 + level * 40, A.currentTime, 0.5);
 
@@ -332,7 +354,7 @@
       gateDue = null; nextGate = t + gap;
     }
     // A faint tick every second while you're locked on, so you can feel the rhythm.
-    if (!pingMode && on && Math.floor(t) !== Math.floor(t - dt)) tick(1760, 0.015);
+    if (toneOn() && on && Math.floor(t) !== Math.floor(t - dt)) tick(1760, 0.015);
   }
 
   // ---------- optional visuals (V) ----------
@@ -397,9 +419,9 @@
     const ox = cx + (tg.yaw - a.yaw) * k, oy = cy - (tg.pitch - a.pitch) * k;
     const pulseRate = onT ? 6 : 2.5 + Math.max(0, 1 - err / 60) * 2;
     let pulse = 0.5 + 0.5 * Math.sin(now * pulseRate * Math.PI * 2);
-    if (pingMode) {
+    if (pingOn()) {
       const since = now - lastPingAt;
-      pulse = Math.max(0, 1 - since / 0.6);
+      if (sound === 'ping') pulse = Math.max(0, 1 - since / 0.6);
       // expanding sonar ring
       if (since < 1.2) {
         ctx.strokeStyle = `rgba(${onT ? '126,224,138' : '242,194,107'},${1 - since / 1.2})`; ctx.lineWidth = 2;
