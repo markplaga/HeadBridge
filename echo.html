@@ -35,6 +35,7 @@
   <button class="pill" id="btnHand">Use hand</button>
   <button class="pill" id="btnMouse">Use mouse</button>
   <button class="pill" id="btnCenter" title="R">Recenter</button>
+  <button class="pill" id="btnPing" title="P">Ping: off</button>
   <button class="pill" id="btnPeek" title="V">Visuals: off</button>
   <a class="pill" href="index.html">HeadBridge</a>
 </header>
@@ -52,9 +53,10 @@
       <li>A <b>higher</b> pitch means look <b>up</b>; a <b>lower</b> pitch means look <b>down</b>.</li>
       <li><b>Gates</b> whoosh toward you. If you're on the tone when one arrives, it chimes. Miss three and you're out.</li>
     </ul>
-    <p><label style="cursor:pointer"><input type="checkbox" id="chkVis"> Show visuals (for practice, or for friends watching)</label></p>
+    <p><label style="cursor:pointer"><input type="checkbox" id="chkPing"> Ping mode: no steady tone, just a sonar ping every 2 seconds (harder)</label><br>
+       <label style="cursor:pointer"><input type="checkbox" id="chkVis"> Show visuals (for practice, or for friends watching)</label></p>
     <button class="go" id="btnGo">Start — or nod</button>
-    <p class="small" style="margin-top:14px">Headphones required (the left/right sound is the whole game).<br>No AirPods? Use your hand (tilt to turn, tip to look up/down), the mouse, or the arrow keys. Press V any time to show or hide the visuals.</p>
+    <p class="small" style="margin-top:14px">Headphones required (the left/right sound is the whole game).<br>No AirPods? Use your hand (tilt to turn, tip to look up/down), the mouse, or the arrow keys. Press V any time to show or hide the visuals, P for ping mode.</p>
   </div>
 </div>
 
@@ -89,6 +91,7 @@
     keys[e.key] = true;
     if (e.key === 'r' || e.key === 'R') head.recenter();
     if (e.key === 'v' || e.key === 'V') togglePeek();
+    if (e.key === 'p' || e.key === 'P') togglePing();
     if ((e.key === ' ' || e.key === 'Enter') && state !== 'play') { e.preventDefault(); begin(); }
   });
   addEventListener('keyup', (e) => { keys[e.key] = false; });
@@ -183,6 +186,28 @@
     n.start(t); n.stop(t + dur + 0.2);
     return p;
   }
+  // Sonar ping from the guide's direction: pitch = up/down, brightness = how close you are,
+  // a fifth on top when you're on target, and a faint echo after.
+  let lastPingAt = -99, pingCount = 0;
+  function ping(az, el, on, clarity) {
+    const t0 = A.currentTime, f = 440 * Math.pow(2, Math.max(-1, Math.min(1, el / 30)) * 0.5);
+    const p = A.createPanner(); p.panningModel = 'HRTF'; p.rolloffFactor = 0; p.connect(master);
+    placeAt(p, az, el, 1);
+    const lp = A.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500 + 6500 * clarity * clarity; lp.connect(p);
+    const voice = (freq, start, vol, len) => {
+      const o = A.createOscillator(), g = A.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(freq * 1.02, start); o.frequency.exponentialRampToValueAtTime(freq, start + 0.05);
+      g.gain.setValueAtTime(0.0001, start); g.gain.exponentialRampToValueAtTime(vol, start + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + len);
+      o.connect(g).connect(lp); o.start(start); o.stop(start + len + 0.05);
+    };
+    voice(f, t0, 0.5, 0.45);
+    voice(f * 2, t0, 0.08, 0.2);                       // a little "ting" on the attack
+    if (on) voice(f * 1.5, t0 + 0.02, 0.28, 0.5);      // locked on: harmony
+    voice(f, t0 + 0.22, 0.12, 0.35);                   // echo
+    lastPingAt = performance.now() / 1000; pingCount++;
+  }
+
   function tick(freq, vol) {
     const t = A.currentTime, o = A.createOscillator(), g = A.createGain();
     o.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
@@ -198,6 +223,21 @@
   }
 
   // ---------- game ----------
+  let pingMode = false, pingClock = 0;
+  try { pingMode = localStorage.getItem('echo.ping') === 'on'; } catch (e) {}
+  function applyPing() {
+    $('btnPing').textContent = 'Ping: ' + (pingMode ? 'on' : 'off');
+    $('chkPing').checked = pingMode;
+    $('darkSub').textContent = pingMode ? 'Listen for the ping.' : 'Follow the tone.';
+    try { localStorage.setItem('echo.ping', pingMode ? 'on' : 'off'); } catch (e) {}
+    if (A && guideGain) guideGain.gain.setTargetAtTime(!pingMode && (state === 'play' || state === 'countdown') ? 0.5 : 0, A.currentTime, 0.2);
+    pingClock = 0;
+  }
+  function togglePing() { pingMode = !pingMode; applyPing(); }
+  $('btnPing').onclick = togglePing;
+  $('chkPing').onchange = (e) => { pingMode = e.target.checked; applyPing(); };
+  applyPing();
+
   let state = 'start', t = 0, level = 1, score = 0, streak = 0, gates = 0, lives = 3;
   let nextGate = 0, gateDue = null, gatePanner = null, phase = 0, err = 0;
   let best = 0; try { best = +localStorage.getItem('echo.best') || 0; } catch (e) {}
@@ -219,8 +259,9 @@
     $('start').classList.add('hidden');
     $('darkMsg').textContent = 'Close your eyes.';
     state = 'countdown';
-    say('Close your eyes. Find the tone. Three. Two. One. Fly.');
-    guideGain.gain.setTargetAtTime(0.5, A.currentTime, 0.4);
+    say(pingMode ? 'Close your eyes. Listen for the ping. Three. Two. One. Fly.' : 'Close your eyes. Find the tone. Three. Two. One. Fly.');
+    guideGain.gain.setTargetAtTime(pingMode ? 0 : 0.5, A.currentTime, 0.4);
+    pingClock = 1.2;   // first ping comes during the countdown
     engineGain.gain.setTargetAtTime(0.35, A.currentTime, 1.0);
     setTimeout(() => { if (state === 'countdown') { state = 'play'; nextGate = t + 3.5; } }, 4200);
   }
@@ -255,7 +296,11 @@
     guideOsc2.frequency.setTargetAtTime(f * 1.0035, A.currentTime, 0.05);
     lfo.frequency.setTargetAtTime(on ? 6 : 2.5 + clarity * 2, A.currentTime, 0.1);
     harmony.frequency.setTargetAtTime(f * 1.5, A.currentTime, 0.05);
-    harmonyGain.gain.setTargetAtTime(state === 'play' || state === 'countdown' ? (on ? 0.09 : 0) : 0, A.currentTime, 0.08);
+    harmonyGain.gain.setTargetAtTime(!pingMode && (state === 'play' || state === 'countdown') ? (on ? 0.09 : 0) : 0, A.currentTime, 0.08);
+    if (pingMode && (state === 'play' || state === 'countdown')) {
+      pingClock += dt;
+      if (pingClock >= 2) { pingClock -= 2; ping(az, el, on, clarity); }
+    }
     engineFilter.frequency.setTargetAtTime(180 + level * 40, A.currentTime, 0.5);
 
     if (state !== 'play') return;
@@ -287,7 +332,7 @@
       gateDue = null; nextGate = t + gap;
     }
     // A faint tick every second while you're locked on, so you can feel the rhythm.
-    if (on && Math.floor(t) !== Math.floor(t - dt)) tick(1760, 0.015);
+    if (!pingMode && on && Math.floor(t) !== Math.floor(t - dt)) tick(1760, 0.015);
   }
 
   // ---------- optional visuals (V) ----------
@@ -351,7 +396,16 @@
     const tg = target(t);
     const ox = cx + (tg.yaw - a.yaw) * k, oy = cy - (tg.pitch - a.pitch) * k;
     const pulseRate = onT ? 6 : 2.5 + Math.max(0, 1 - err / 60) * 2;
-    const pulse = 0.5 + 0.5 * Math.sin(now * pulseRate * Math.PI * 2);
+    let pulse = 0.5 + 0.5 * Math.sin(now * pulseRate * Math.PI * 2);
+    if (pingMode) {
+      const since = now - lastPingAt;
+      pulse = Math.max(0, 1 - since / 0.6);
+      // expanding sonar ring
+      if (since < 1.2) {
+        ctx.strokeStyle = `rgba(${onT ? '126,224,138' : '242,194,107'},${1 - since / 1.2})`; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(cx + (target(t).yaw - a.yaw) * k, cy - (target(t).pitch - a.pitch) * k, 20 + since * 220, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
     const orbR = 14 + pulse * 6;
     const col = onT ? '126,224,138' : '242,194,107';
     const g = ctx.createRadialGradient(ox, oy, 0, ox, oy, orbR * 4);
@@ -411,7 +465,7 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
-  window.__echo = { get state() { return state; }, get score() { return score; }, get gates() { return gates; }, get lives() { return lives; },
+  window.__echo = { get pings() { return pingCount; }, get state() { return state; }, get score() { return score; }, get gates() { return gates; }, get lives() { return lives; },
     get err() { return err; }, target: () => target(t), aim: () => aim(0) };
 })();
 </script>
