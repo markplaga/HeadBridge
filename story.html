@@ -25,12 +25,12 @@
   @keyframes ripple { from { transform: scale(.3); opacity: 1; } to { transform: scale(2.6); opacity: 0; } }
 
   /* Characters */
-  .who { position: absolute; top: 46%; width: 190px; margin-left: -95px; text-align: center; transform: translateY(-50%); transition: filter .3s; }
+  .who { position: absolute; top: 46%; width: 150px; margin-left: -75px; text-align: center; transform: translateY(-50%); transition: filter .3s; }
   .who .face { font-size: 92px; line-height: 1; display: inline-block; filter: drop-shadow(0 8px 10px rgba(0,0,0,.45)); transition: transform .2s; }
   .who.talking .face { animation: talk .28s ease-in-out infinite alternate; }
   @keyframes talk { from { transform: translateY(0) rotate(-2deg); } to { transform: translateY(-8px) rotate(2deg); } }
   .who .name { font: 600 18px Georgia, "Times New Roman", serif; margin-top: 6px; letter-spacing: .03em; }
-  .who .ring { position: absolute; left: 50%; top: 46px; width: 140px; height: 140px; margin: -70px 0 0 -70px; border-radius: 50%; }
+  .who .ring { position: absolute; left: 50%; top: 46px; width: 128px; height: 128px; margin: -64px 0 0 -64px; border-radius: 50%; }
   .who .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
   .who .heard { font-size: 12px; opacity: .65; margin-top: 2px; }
   .who.dim { filter: brightness(.55) saturate(.7); }
@@ -92,22 +92,22 @@
   // ---------- the cast ----------
   // yaw = where each one stands around you, in degrees (negative = your left).
   const CAST = [
-    { id: 'fox', name: 'Fox', face: '🦊', yaw: -48, voice: { pitch: 1.25, rate: 1.06 }, lines: [
+    { id: 'fox', name: 'Fox', face: '🦊', yaw: -15, voice: { pitch: 1.25, rate: 1.06 }, lines: [
       "Me? I was hunting in the reeds all night. Never went near the water. Never.",
       "If you want my opinion, Crow flew right over the pond at midnight. Suspicious, isn't it?",
       "I did hear a big splash, just before the moon went dark. Probably a fish. A very large fish.",
     ], accused: "Oh, all right! I sat on it. It was so round and bright, I just wanted to hold it for a while. Here, you can have it back." },
-    { id: 'crow', name: 'Crow', face: '🐦‍⬛', yaw: -16, voice: { pitch: 1.6, rate: 1.18 }, lines: [
+    { id: 'crow', name: 'Crow', face: '🐦‍⬛', yaw: -5, voice: { pitch: 1.6, rate: 1.18 }, lines: [
       "I flew over at midnight, yes. The moon was still there, bright as a coin. I'd know. I collect shiny things.",
       "A little after midnight I saw Tortoise, still trudging toward the water. Slowly. Very slowly.",
       "Fox's tail was dripping wet this morning. Hunting in the reeds? The reeds have been dry for weeks.",
     ], accused: "Me? If I'd taken the moon, darling, I'd be wearing it. Look again." },
-    { id: 'owl', name: 'Owl', face: '🦉', yaw: 16, voice: { pitch: 0.75, rate: 0.88 }, lines: [
+    { id: 'owl', name: 'Owl', face: '🦉', yaw: 5, voice: { pitch: 0.75, rate: 0.88 }, lines: [
       "I do not sleep at night, child. I watched the sky. There was not one cloud. Nothing covered the moon.",
       "The reflection vanished at exactly one o'clock. I counted the bells from the village.",
       "Whoever did it is still wet. Water forgets nothing, and neither do I.",
     ], accused: "Hoo. I was in my tree all night, counting bells. Think it through, little one." },
-    { id: 'tortoise', name: 'Tortoise', face: '🐢', yaw: 48, voice: { pitch: 0.55, rate: 0.74 }, lines: [
+    { id: 'tortoise', name: 'Tortoise', face: '🐢', yaw: 15, voice: { pitch: 0.55, rate: 0.74 }, lines: [
       "I set out for the pond at sunset. I arrived at one o'clock. It is a long way, when you are me.",
       "When I got there I looked into the water and... no moon. It was already gone. I was very sad.",
       "There was something in the middle of the pond, though. Something with pointy ears, sitting very, very still.",
@@ -146,8 +146,8 @@
     if ((e.key === ' ' || e.key === 'Enter') && state === 'start') { e.preventDefault(); begin(); }
     if (e.key === 'y' || e.key === 'Y') onNod();        // keyboard stand-ins for nod / shake
     if (e.key === 'n' || e.key === 'N') onShake();
-    if (e.key === 'ArrowLeft') kbYaw = Math.max(-60, kbYaw - 16);
-    if (e.key === 'ArrowRight') kbYaw = Math.min(60, kbYaw + 16);
+    if (e.key === 'ArrowLeft') kbYaw = Math.max(-30, (kbYaw || 0) - 5);
+    if (e.key === 'ArrowRight') kbYaw = Math.min(30, (kbYaw || 0) + 5);
   });
   let kbYaw = null;
   // Where you're looking: head turn, or hand tilt (tilt left = look left).
@@ -281,14 +281,14 @@
 
   function update(dt) {
     const look = lookYaw();
-    const W = innerWidth, pxPerDeg = W / 110;
+    const W = innerWidth, pxPerDeg = Math.max(W / 60, 150 / 10);   // neighbors stand shoulder to shoulder
     // Characters and stars pan as you look around.
     for (const c of CAST) c.el.style.left = (W / 2 + (c.yaw - look) * pxPerDeg) + 'px';
     for (const s of sky.children) s.style.transform = `translateX(${(-look * pxPerDeg * s.dataset.par).toFixed(1)}px)`;
     $('pond').style.transform = `translateX(calc(-50% + ${(-look * pxPerDeg * 0.6).toFixed(1)}px))`;
 
     // Who are you looking at?
-    let best = null, bestD = 11;
+    let best = null, bestD = 6;
     for (const c of CAST) { const d = Math.abs(c.yaw - look); if (d < bestD) { bestD = d; best = c; } }
     if (best !== focus) { focus = best; dwell = 0; }
     for (const c of CAST) c.el.classList.toggle('dim', !!focus && c !== focus);
