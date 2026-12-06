@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tilt Maze — a HeadBridge game</title>
+<style>
+  :root { --paper: #f4efe6; --ink: #2a2622; --muted: #8a8076; --accent: #c4552d; --line: #ddd3c4; }
+  html, body { margin: 0; height: 100%; }
+  body { background: radial-gradient(circle at 50% 40%, #fbf7ef 0, var(--paper) 55%, #e6dccb 100%);
+    color: var(--ink); font: 15px/1.45 ui-sans-serif, -apple-system, "Helvetica Neue", Arial, sans-serif; overflow: hidden; }
+  header { display: flex; align-items: baseline; gap: 18px; padding: 14px 22px 0; flex-wrap: wrap; }
+  h1 { font: 600 26px/1 Georgia, "Times New Roman", serif; margin: 0; }
+  .stat { display: flex; flex-direction: column; }
+  .stat .lbl { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .stat .val { font: 600 20px/1.1 Georgia, serif; font-variant-numeric: tabular-nums; }
+  .tools { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill { font: inherit; font-size: 13px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: #fffdf8; color: var(--ink); }
+  button.pill { cursor: pointer; } button.pill:hover { border-color: var(--muted); }
+  .pill.ok { border-color: #8fb88a; }
+  #stage { position: absolute; inset: 70px 0 0 0; display: flex; align-items: center; justify-content: center; perspective: 1100px; }
+  #board { border-radius: 14px; box-shadow: 0 30px 50px rgba(60,40,20,.28), 0 6px 0 #8a5a33, 0 8px 0 #6e4626;
+    transform-style: preserve-3d; transition: transform 60ms linear; }
+  #caption { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); font: italic 19px Georgia, serif;
+    background: var(--ink); color: var(--paper); padding: 7px 16px; border-radius: 999px; opacity: 0; transition: opacity .3s; pointer-events: none; white-space: nowrap; }
+  #caption.show { opacity: .92; }
+  .screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(244,239,230,.82); backdrop-filter: blur(2px); }
+  .panel { text-align: center; max-width: 520px; padding: 26px; }
+  .panel h2 { font: 700 46px/1.05 Georgia, "Times New Roman", serif; margin: 0 0 10px; }
+  .panel p { margin: 8px 0; }
+  .go { margin-top: 14px; font: 600 18px Georgia, serif; padding: 11px 26px; border-radius: 999px; border: 0; cursor: pointer; background: var(--ink); color: var(--paper); }
+  .small { font-size: 13px; color: var(--muted); }
+  .hidden { display: none; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tilt Maze</h1>
+  <div class="stat"><span class="lbl">Level</span><span class="val" id="level">1</span></div>
+  <div class="stat"><span class="lbl">Time</span><span class="val" id="time">0.0</span></div>
+  <div class="stat"><span class="lbl">Falls</span><span class="val" id="falls">0</span></div>
+  <div class="stat"><span class="lbl">Best</span><span class="val" id="best">—</span></div>
+  <div class="tools">
+    <span class="pill" id="pHead">Head: looking…</span>
+    <button class="pill" id="btnMouse">Use mouse</button>
+    <button class="pill" id="btnVoice">Voice: on</button>
+    <button class="pill" id="btnCenter" title="R">Recenter</button>
+    <button class="pill" id="btnSvg" title="Download this maze as an SVG for the laser cutter">Laser SVG</button>
+    <a class="pill" href="index.html" style="text-decoration:none">HeadBridge</a>
+  </div>
+</header>
+
+<div id="stage"><canvas id="board"></canvas></div>
+<div id="caption"></div>
+
+<div class="screen" id="start">
+  <div class="panel">
+    <h2>Tilt Maze</h2>
+    <p><b>Tilt your head</b> left and right, and <b>look up and down</b>, to tip the board. Roll the steel ball to the glowing goal. Mind the holes.</p>
+    <button class="go" id="btnGo">Start — or nod</button>
+    <p class="small" style="margin-top:12px">Sit comfortably and look straight at the screen first. No AirPods? Use the mouse or arrow keys.<br>Every level can be downloaded as an SVG to cut on a laser.</p>
+  </div>
+</div>
+<div class="screen hidden" id="done">
+  <div class="panel">
+    <h2 id="doneTitle">Nice rolling</h2>
+    <p id="doneText"></p>
+    <button class="go" id="btnNext">Next level — or nod</button>
+    <p><button class="pill" id="btnSvg2">Download this maze for the laser</button></p>
+  </div>
+</div>
+
+<script src="headtrack.js"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const cv = $('board'), ctx = cv.getContext('2d');
+
+  // ---------- input ----------
+  const head = HeadTrack.connect({ smoothing: 0.4 });
+  let pose = { yaw: 0, pitch: 0, roll: 0 };
+  head.on('pose', (p) => { pose = p; });
+  head.on('status', (s) => {
+    const el = $('pHead');
+    if (s.source === 'mouse') { el.textContent = 'Head: mouse'; el.className = 'pill ok'; }
+    else if (s.bridge === 'open' && s.headphones) { el.textContent = 'Head: AirPods'; el.className = 'pill ok'; }
+    else if (s.bridge === 'open') { el.textContent = 'Head: put AirPods in'; el.className = 'pill'; }
+    else { el.textContent = 'Head: helper app not found'; el.className = 'pill'; }
+    $('btnMouse').textContent = s.source === 'mouse' ? 'Use AirPods' : 'Use mouse';
+  });
+  head.on('nod', () => { if (state === 'start') begin(); else if (state === 'done') nextLevel(); });
+  $('btnMouse').onclick = () => head.simulate(head.status.source !== 'mouse', document.body);
+  $('btnCenter').onclick = () => head.recenter();
+  const keys = {};
+  addEventListener('keydown', (e) => {
+    keys[e.key] = true;
+    if (e.key === 'r' || e.key === 'R') head.recenter();
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (state === 'start') begin(); else if (state === 'done') nextLevel(); }
+  });
+  addEventListener('keyup', (e) => { keys[e.key] = false; });
+
+  // Tilt in degrees: x + = right side down, y + = bottom edge down.
+  function tilt() {
+    let tx = head.status.source === 'mouse' ? pose.yaw * 0.6 : pose.roll;
+    let ty = -pose.pitch;
+    if (keys.ArrowLeft) tx = -14; if (keys.ArrowRight) tx = 14;
+    if (keys.ArrowUp) ty = -14; if (keys.ArrowDown) ty = 14;
+    const lim = 22;
+    return { x: Math.max(-lim, Math.min(lim, tx)), y: Math.max(-lim, Math.min(lim, ty)) };
+  }
+
+  // ---------- voice & sound ----------
+  let voiceOn = true, actx = null;
+  try { voiceOn = localStorage.getItem('tilt.voice') !== 'off'; } catch (e) {}
+  $('btnVoice').textContent = 'Voice: ' + (voiceOn ? 'on' : 'off');
+  $('btnVoice').onclick = () => {
+    voiceOn = !voiceOn; $('btnVoice').textContent = 'Voice: ' + (voiceOn ? 'on' : 'off');
+    try { localStorage.setItem('tilt.voice', voiceOn ? 'on' : 'off'); } catch (e) {}
+    if (!voiceOn && 'speechSynthesis' in window) speechSynthesis.cancel();
+  };
+  let lastSay = 0, capT;
+  function say(text, important) {
+    const now = performance.now();
+    if (!important && now - lastSay < 3000) return; lastSay = now;
+    const c = $('caption'); c.textContent = text; c.classList.add('show');
+    clearTimeout(capT); capT = setTimeout(() => c.classList.remove('show'), 2400);
+    if (!voiceOn || !('speechSynthesis' in window)) return;
+    if (important) speechSynthesis.cancel(); else if (speechSynthesis.speaking) return;
+    const u = new SpeechSynthesisUtterance(text); u.rate = 1.03; speechSynthesis.speak(u);
+  }
+  function tone(f, d, type, v) {
+    if (!actx) return;
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type || 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(v || 0.1, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + d);
+    o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + d);
+  }
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const LINES = {
+    start: ["Easy does it.", "Gentle tilts. You've got this.", "Steady hands. Well, steady head."],
+    fall: ["Down the hole!", "Plink.", "That hole was hungry.", "Gravity wins this round.", "And back to the start."],
+    win: ["Nicely rolled.", "Smooth as sanded maple.", "That's how it's done."],
+    fast: ["Whoa, speedy.", "Zoom."],
+  };
+
+  // ---------- maze generation ----------
+  function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+
+  let level = 1, maze = null;
+  function build(lv) {
+    const R = rng(lv * 7919 + 13);
+    const cols = Math.min(15, 5 + lv), rows = Math.min(11, 4 + lv);
+    // walls[y][x] = {n,e,s,w}
+    const cells = Array.from({ length: rows }, () => Array.from({ length: cols }, () => ({ n: 1, e: 1, s: 1, w: 1, v: 0 })));
+    const stack = [[0, 0]]; cells[0][0].v = 1;
+    while (stack.length) {
+      const [x, y] = stack[stack.length - 1];
+      const nb = [];
+      if (y > 0 && !cells[y - 1][x].v) nb.push([x, y - 1, 'n', 's']);
+      if (x < cols - 1 && !cells[y][x + 1].v) nb.push([x + 1, y, 'e', 'w']);
+      if (y < rows - 1 && !cells[y + 1][x].v) nb.push([x, y + 1, 's', 'n']);
+      if (x > 0 && !cells[y][x - 1].v) nb.push([x - 1, y, 'w', 'e']);
+      if (!nb.length) { stack.pop(); continue; }
+      const [nx, ny, a, b] = nb[Math.floor(R() * nb.length)];
+      cells[y][x][a] = 0; cells[ny][nx][b] = 0; cells[ny][nx].v = 1; stack.push([nx, ny]);
+    }
+    // Knock out a few extra walls on bigger levels so there are loops.
+    const extra = Math.floor(cols * rows * 0.06);
+    for (let i = 0; i < extra; i++) {
+      const x = Math.floor(R() * (cols - 1)), y = Math.floor(R() * rows);
+      cells[y][x].e = 0; cells[y][x + 1].w = 0;
+    }
+    const goal = [cols - 1, rows - 1];
+    // Shortest path start -> goal (BFS) so holes never block it.
+    const prev = {}, key = (x, y) => x + ',' + y, q = [[0, 0]]; prev[key(0, 0)] = null;
+    while (q.length) {
+      const [x, y] = q.shift(); if (x === goal[0] && y === goal[1]) break;
+      const c = cells[y][x];
+      for (const [d, dx, dy] of [['n', 0, -1], ['e', 1, 0], ['s', 0, 1], ['w', -1, 0]]) {
+        const nx = x + dx, ny = y + dy;
+        if (!c[d] && !(key(nx, ny) in prev)) { prev[key(nx, ny)] = [x, y]; q.push([nx, ny]); }
+      }
+    }
+    const onPath = new Set(); let cur = goal;
+    while (cur) { onPath.add(key(cur[0], cur[1])); cur = prev[key(cur[0], cur[1])]; }
+    // Holes: off the solution path, plus a few sitting right next to it to keep things tense.
+    const holes = [];
+    const want = Math.min(Math.floor(cols * rows * 0.12), 2 + lv * 2);
+    const candidates = [];
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      if (onPath.has(key(x, y)) || (x < 2 && y < 2)) continue;
+      candidates.push([x, y]);
+    }
+    for (let i = candidates.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [candidates[i], candidates[j]] = [candidates[j], candidates[i]]; }
+    for (const [x, y] of candidates.slice(0, want)) holes.push({ cx: x + 0.5 + (R() - 0.5) * 0.15, cy: y + 0.5 + (R() - 0.5) * 0.15 });
+    // A couple of "edge of path" holes: inside path cells but pushed into a corner away from the walls you must pass.
+    if (lv >= 3) {
+      const pathCells = [...onPath].map(s => s.split(',').map(Number)).filter(([x, y]) => !(x < 2 && y < 2) && !(x === goal[0] && y === goal[1]));
+      for (let i = 0; i < Math.min(lv - 2, 4) && pathCells.length; i++) {
+        const [x, y] = pathCells.splice(Math.floor(R() * pathCells.length), 1)[0];
+        const c = cells[y][x];
+        // Put the hole against a closed wall so the open lane stays passable.
+        const sides = [];
+        if (c.n) sides.push([0.5, 0.24]); if (c.s) sides.push([0.5, 0.76]);
+        if (c.w) sides.push([0.24, 0.5]); if (c.e) sides.push([0.76, 0.5]);
+        if (sides.length >= 2) { const [ox, oy] = sides[Math.floor(R() * sides.length)]; holes.push({ cx: x + ox, cy: y + oy, small: true }); }
+      }
+    }
+    return { cols, rows, cells, goal, holes };
+  }
+
+  // ---------- layout ----------
+  let CELL = 50, WALL = 6, PAD = 18;
+  function layout() {
+    const availW = innerWidth - 40, availH = innerHeight - 110;
+    CELL = Math.floor(Math.min((availW - 36) / maze.cols, (availH - 36) / maze.rows));
+    CELL = Math.max(26, Math.min(92, CELL));
+    WALL = Math.max(4, Math.round(CELL * 0.12)); PAD = Math.round(CELL * 0.35);
+    const w = maze.cols * CELL + PAD * 2, h = maze.rows * CELL + PAD * 2;
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    cv.width = w * dpr; cv.height = h * dpr; cv.style.width = w + 'px'; cv.style.height = h + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    buildRects(); buildWood(w, h);
+  }
+  addEventListener('resize', () => { if (maze) layout(); });
+
+  // Wall rectangles in board pixels (board origin = top-left of maze area).
+  let rects = [];
+  function buildRects() {
+    rects = []; const { cols, rows, cells } = maze, h = WALL / 2;
+    // Outer frame
+    rects.push({ x: -h, y: -h, w: cols * CELL + WALL, h: WALL }, { x: -h, y: rows * CELL - h, w: cols * CELL + WALL, h: WALL },
+               { x: -h, y: -h, w: WALL, h: rows * CELL + WALL }, { x: cols * CELL - h, y: -h, w: WALL, h: rows * CELL + WALL });
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const c = cells[y][x];
+      if (c.e && x < cols - 1) rects.push({ x: (x + 1) * CELL - h, y: y * CELL - h, w: WALL, h: CELL + WALL });
+      if (c.s && y < rows - 1) rects.push({ x: x * CELL - h, y: (y + 1) * CELL - h, w: CELL + WALL, h: WALL });
+    }
+  }
+
+  // Pre-render a wood grain board texture.
+  let wood = null;
+  function buildWood(w, h) {
+    wood = document.createElement('canvas'); wood.width = w; wood.height = h;
+    const g = wood.getContext('2d');
+    const base = g.createLinearGradient(0, 0, w, h); base.addColorStop(0, '#e9cfa6'); base.addColorStop(1, '#dcb98a');
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    const R = rng(level * 31 + 7);
+    for (let i = 0; i < 70; i++) {
+      const y0 = R() * h, amp = 4 + R() * 10, freq = 0.004 + R() * 0.01, ph = R() * 6;
+      g.strokeStyle = `rgba(150,100,55,${0.05 + R() * 0.12})`; g.lineWidth = 0.6 + R() * 1.6;
+      g.beginPath();
+      for (let x = 0; x <= w; x += 6) { const y = y0 + Math.sin(x * freq + ph) * amp + Math.sin(x * freq * 3.1) * amp * 0.25; x ? g.lineTo(x, y) : g.moveTo(x, y); }
+      g.stroke();
+    }
+  }
+
+  // ---------- game state ----------
+  let state = 'start', ball = null, t0 = 0, elapsed = 0, falls = 0, falling = 0, won = false;
+  const best = {};
+  try { Object.assign(best, JSON.parse(localStorage.getItem('tilt.best') || '{}')); } catch (e) {}
+
+  function resetBall() { ball = { x: CELL * 0.5, y: CELL * 0.5, vx: 0, vy: 0, r: CELL * 0.26, spin: 0 }; falling = 0; }
+  function loadLevel(lv) {
+    level = lv; maze = build(lv); layout(); resetBall(); falls = 0; elapsed = 0; won = false;
+    $('level').textContent = lv; $('falls').textContent = 0; $('time').textContent = '0.0';
+    $('best').textContent = best[lv] ? best[lv].toFixed(1) + 's' : '—';
+  }
+  function begin() {
+    if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+    if (actx && actx.state === 'suspended') actx.resume();
+    $('start').classList.add('hidden'); $('done').classList.add('hidden');
+    head.recenter();
+    state = 'play'; t0 = performance.now();
+    say(level === 1 ? pick(LINES.start) : `Level ${level}.`, true);
+  }
+  function nextLevel() { loadLevel(level + 1); begin(); }
+  $('btnGo').onclick = begin; $('btnNext').onclick = nextLevel;
+
+  function finish() {
+    state = 'done'; won = true;
+    const s = elapsed;
+    const isBest = !best[level] || s < best[level];
+    if (isBest) { best[level] = s; try { localStorage.setItem('tilt.best', JSON.stringify(best)); } catch (e) {} }
+    $('best').textContent = best[level].toFixed(1) + 's';
+    $('doneTitle').textContent = pick(['Nice rolling', 'Level cleared', 'Smooth']);
+    $('doneText').textContent = `Level ${level} in ${s.toFixed(1)} seconds` + (falls ? `, with ${falls} ${falls === 1 ? 'fall' : 'falls'}.` : ', no falls!') + (isBest ? ' New best.' : '');
+    $('done').classList.remove('hidden');
+    [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.25, 'triangle', 0.09), i * 110));
+    say(pick(LINES.win) + ` ${s.toFixed(0)} seconds.`, true);
+  }
+
+  // ---------- physics ----------
+  function update(dt) {
+    if (state !== 'play') return;
+    elapsed = (performance.now() - t0) / 1000;
+    $('time').textContent = elapsed.toFixed(1);
+
+    if (falling > 0) {
+      falling -= dt;
+      if (falling <= 0) resetBall();
+      return;
+    }
+    const tl = tilt();
+    const dz = 1.5, sx = Math.abs(tl.x) < dz ? 0 : tl.x, sy = Math.abs(tl.y) < dz ? 0 : tl.y;
+    const G = CELL * 26;   // board pixels / s² at full tilt
+    const ax = Math.sin(sx * Math.PI / 180) * G, ay = Math.sin(sy * Math.PI / 180) * G;
+    const steps = 6, h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      ball.vx += ax * h; ball.vy += ay * h;
+      const fr = Math.pow(0.35, h); ball.vx *= fr; ball.vy *= fr;
+      const max = CELL * 9, sp = Math.hypot(ball.vx, ball.vy);
+      if (sp > max) { ball.vx *= max / sp; ball.vy *= max / sp; }
+      ball.x += ball.vx * h; ball.y += ball.vy * h;
+      collide();
+    }
+    ball.spin += Math.hypot(ball.vx, ball.vy) * dt / ball.r;
+
+    // Holes
+    for (const hole of maze.holes) {
+      const hr = CELL * (hole.small ? 0.2 : 0.28);
+      const d = Math.hypot(ball.x - hole.cx * CELL, ball.y - hole.cy * CELL);
+      if (d < hr * 0.85) {
+        falling = 0.6; falls++; $('falls').textContent = falls;
+        ball.fallX = hole.cx * CELL; ball.fallY = hole.cy * CELL;
+        tone(300, 0.5, 'sine', 0.12); setTimeout(() => tone(150, 0.4, 'sine', 0.1), 120);
+        say(pick(LINES.fall));
+        return;
+      }
+    }
+    // Goal
+    const gx = (maze.goal[0] + 0.5) * CELL, gy = (maze.goal[1] + 0.5) * CELL;
+    if (Math.hypot(ball.x - gx, ball.y - gy) < CELL * 0.3) finish();
+  }
+
+  let lastClack = 0;
+  function collide() {
+    for (const r of rects) {
+      const cx = Math.max(r.x, Math.min(ball.x, r.x + r.w)), cy = Math.max(r.y, Math.min(ball.y, r.y + r.h));
+      const dx = ball.x - cx, dy = ball.y - cy, d2 = dx * dx + dy * dy;
+      if (d2 >= ball.r * ball.r) continue;
+      let d = Math.sqrt(d2), nx, ny;
+      if (d > 1e-6) { nx = dx / d; ny = dy / d; }
+      else { // center inside the rect: push out along the shortest axis
+        const l = ball.x - r.x, rr = r.x + r.w - ball.x, t = ball.y - r.y, b = r.y + r.h - ball.y, m = Math.min(l, rr, t, b);
+        nx = m === l ? -1 : m === rr ? 1 : 0; ny = m === t ? -1 : m === b ? 1 : 0; d = 0;
+      }
+      const pen = ball.r - d; ball.x += nx * pen; ball.y += ny * pen;
+      const vn = ball.vx * nx + ball.vy * ny;
+      if (vn < 0) {
+        ball.vx -= 1.35 * vn * nx; ball.vy -= 1.35 * vn * ny;   // bounce, 35%
+        const now = performance.now();
+        if (-vn > CELL * 2 && now - lastClack > 60) { lastClack = now; tone(900 + Math.random() * 300, 0.04, 'square', Math.min(0.06, -vn / CELL / 120)); }
+      }
+    }
+  }
+
+  // ---------- drawing ----------
+  function draw() {
+    if (!maze) return;
+    const w = maze.cols * CELL + PAD * 2, h = maze.rows * CELL + PAD * 2;
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(wood, 0, 0);
+    ctx.save(); ctx.translate(PAD, PAD);
+
+    // Goal
+    const gx = (maze.goal[0] + 0.5) * CELL, gy = (maze.goal[1] + 0.5) * CELL, pulse = 0.5 + 0.5 * Math.sin(performance.now() / 300);
+    const gg = ctx.createRadialGradient(gx, gy, 0, gx, gy, CELL * 0.48);
+    gg.addColorStop(0, `rgba(196,85,45,${0.55 + pulse * 0.3})`); gg.addColorStop(1, 'rgba(196,85,45,0)');
+    ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(gx, gy, CELL * 0.48, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#c4552d'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(gx, gy, CELL * 0.3, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#c4552d'; ctx.font = `600 ${Math.round(CELL * 0.26)}px Georgia`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('★', gx, gy + 1);
+
+    // Start marker
+    ctx.strokeStyle = 'rgba(90,60,30,.35)'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(CELL * 0.5, CELL * 0.5, CELL * 0.32, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+
+    // Holes
+    for (const hole of maze.holes) {
+      const x = hole.cx * CELL, y = hole.cy * CELL, r = CELL * (hole.small ? 0.2 : 0.28);
+      const hg = ctx.createRadialGradient(x - r * 0.25, y - r * 0.25, r * 0.1, x, y, r);
+      hg.addColorStop(0, '#0d0906'); hg.addColorStop(0.75, '#2a1a10'); hg.addColorStop(1, '#7a5634');
+      ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Walls (raised wood strips with a shadow)
+    const tl = tilt();
+    const shx = 2 - tl.x * 0.08, shy = 3 - tl.y * 0.08;
+    ctx.fillStyle = 'rgba(70,40,15,.28)';
+    for (const r of rects) ctx.fillRect(r.x + shx, r.y + shy, r.w, r.h);
+    for (const r of rects) {
+      const wg = ctx.createLinearGradient(r.x, r.y, r.x + r.w, r.y + r.h);
+      wg.addColorStop(0, '#9a6539'); wg.addColorStop(1, '#7b4d29');
+      ctx.fillStyle = wg; ctx.fillRect(r.x, r.y, r.w, r.h);
+    }
+
+    // Ball
+    let bx = ball.x, by = ball.y, br = ball.r;
+    if (falling > 0) { const k = falling / 0.6; bx = ball.fallX + (ball.x - ball.fallX) * k; by = ball.fallY + (ball.y - ball.fallY) * k; br = ball.r * (0.35 + 0.65 * k); }
+    ctx.fillStyle = 'rgba(50,30,10,.3)';
+    ctx.beginPath(); ctx.ellipse(bx + br * 0.25, by + br * 0.35, br, br * 0.9, 0, 0, Math.PI * 2); ctx.fill();
+    const bg = ctx.createRadialGradient(bx - br * 0.4, by - br * 0.45, br * 0.1, bx, by, br);
+    bg.addColorStop(0, '#ffffff'); bg.addColorStop(0.25, '#d9dde2'); bg.addColorStop(0.7, '#7d858f'); bg.addColorStop(1, '#3f454c');
+    ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+
+    // Tilt the whole board in 3D to match the head.
+    cv.style.transform = `rotateX(${(-tl.y * 0.55).toFixed(2)}deg) rotateY(${(tl.x * 0.55).toFixed(2)}deg)`;
+  }
+
+  // ---------- laser SVG export ----------
+  // Red = cut, blue = engrave/score. 20 mm cells, 3 mm walls, ready for a base plate + wall layer.
+  function exportSvg() {
+    const mm = 20, wall = 3, pad = 8, W = maze.cols * mm + pad * 2, H = maze.rows * mm + pad * 2, s = mm / CELL;
+    let out = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}">\n`;
+    out += `<!-- HeadBridge Tilt Maze, level ${level}. Red = cut, blue = score/engrave. Cells ${mm} mm, ball ~${(mm * 0.52).toFixed(1)} mm. -->\n`;
+    out += `<rect x="0" y="0" width="${W}" height="${H}" rx="4" fill="none" stroke="#ff0000" stroke-width="0.1"/>\n<g transform="translate(${pad},${pad})">\n`;
+    for (const r of rects) {
+      // Rebuild wall strips at real thickness from the cell grid.
+      const x = r.x * s, y = r.y * s, w = r.w * s, h = r.h * s;
+      const vertical = h > w;
+      const rx = vertical ? x + w / 2 - wall / 2 : x, ry = vertical ? y : y + h / 2 - wall / 2;
+      const rw = vertical ? wall : w, rh = vertical ? h : wall;
+      out += `<rect x="${rx.toFixed(2)}" y="${ry.toFixed(2)}" width="${rw.toFixed(2)}" height="${rh.toFixed(2)}" fill="none" stroke="#0000ff" stroke-width="0.1"/>\n`;
+    }
+    for (const hole of maze.holes) {
+      const r = mm * (hole.small ? 0.2 : 0.28);
+      out += `<circle cx="${(hole.cx * mm).toFixed(2)}" cy="${(hole.cy * mm).toFixed(2)}" r="${r.toFixed(2)}" fill="none" stroke="#ff0000" stroke-width="0.1"/>\n`;
+    }
+    const gx = (maze.goal[0] + 0.5) * mm, gy = (maze.goal[1] + 0.5) * mm;
+    out += `<circle cx="${gx}" cy="${gy}" r="${mm * 0.3}" fill="none" stroke="#0000ff" stroke-width="0.1"/>\n`;
+    out += `<circle cx="${mm / 2}" cy="${mm / 2}" r="${mm * 0.32}" fill="none" stroke="#0000ff" stroke-width="0.1" stroke-dasharray="1 1"/>\n`;
+    out += `</g>\n</svg>\n`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([out], { type: 'image/svg+xml' }));
+    a.download = `tilt-maze-level-${level}.svg`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    say('Maze saved for the laser.');
+  }
+  $('btnSvg').onclick = exportSvg; $('btnSvg2').onclick = exportSvg;
+
+  // ---------- loop ----------
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.04, (now - last) / 1000); last = now;
+    update(dt); draw();
+    requestAnimationFrame(frame);
+  }
+  loadLevel(1);
+  requestAnimationFrame(frame);
+  window.__tilt = { get ball() { return ball; }, get maze() { return maze; }, get state() { return state; }, CELL: () => CELL };
+})();
+</script>
+</body>
+</html>
