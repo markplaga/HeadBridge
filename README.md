@@ -160,3 +160,12 @@ Built by Mark Plaga with Claude. Thanks to the MousePods and LibrePods projects 
 ## License
 
 MIT
+
+## Install it on a phone
+
+Open the GitHub Pages link, then:
+
+- **iPhone (Safari):** Share → **Add to Home Screen**.
+- **Android (Chrome):** menu → **Install app** (or **Add to Home screen**).
+
+It opens full screen with its own icon, and works offline after the first visit.
